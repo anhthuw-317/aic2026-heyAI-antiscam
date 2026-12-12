@@ -95,4 +95,4 @@ Sau khi chạy lệnh, trình duyệt sẽ tự động mở giao diện tại �
 ## 👥 Thông tin thực hiện
 
 * **Đề tài:** Ứng dụng AI hỗ trợ nhận diện tin nhắn và đường link lừa đảo cho người dùng ngân hàng.
-* **Nhóm thực hiện:** Nhóm 3 – Cuộc thi **AIC 2026**.
+* **Nhóm thực hiện:** HEY AI – Cuộc thi **AIC 2026**.
