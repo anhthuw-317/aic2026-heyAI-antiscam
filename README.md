@@ -1,7 +1,5 @@
-Dưới đây là nội dung file **`README.md`** hoàn chỉnh, phản ánh chính xác cấu trúc thư mục thực tế, cách vận hành mô hình lõi trong `AIC 2026/`, cách cài đặt và lưu ý an toàn dữ liệu của dự án:
 
-```markdown
-# 🛡️ Trợ lý AI Nhận diện Tin nhắn & Đường link Lừa đảo (AIC 2026 – Nhóm 3)
+# 🛡️ Trợ lý AI Nhận diện Tin nhắn & Đường link Lừa đảo (AIC 2026 – HEY AI)
 
 Ứng dụng web MVP được xây dựng bằng **Python** và **Streamlit**, hỗ trợ người dùng cá nhân kiểm tra nhanh nội dung tin nhắn (SMS/Zalo/Email) và đường dẫn (URL) nghi ngờ giả mạo trong lĩnh vực tài chính – ngân hàng tại Việt Nam. Hệ thống trả về điểm rủi ro (`0–100`), mức độ cảnh báo (`An toàn` / `Nghi ngờ` / `Nguy hiểm`), lý do phát hiện và khuyến nghị hành động an toàn.
 
