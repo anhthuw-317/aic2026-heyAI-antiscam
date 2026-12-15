@@ -1,6 +1,6 @@
 """
 SafeGuard AI – Trợ lý AI nhận diện tin nhắn & đường link lừa đảo ngân hàng
-AIC 2026 – Nhóm 3 (Phòng, chống lừa đảo)
+AIC 2026 – HEY AI
 
 Chạy:  streamlit run app.py
 Cần cùng thư mục:  predictor.py (predict, USE_REAL_MODEL), sample_data.py (SAMPLE_CASES)
@@ -25,8 +25,8 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-TEAM = "Nhóm 3 – AIC 2026"
-CONTACT = "nhom3.aic2026@example.com"  # TODO: thay bằng email thật của nhóm
+TEAM = "HEY AI – AIC 2026"
+CONTACT = "leanhthu31706@gmail.com"  # TODO: thay bằng email thật của nhóm
 MAX_CHARS = 2000
 
 TYPE_MESSAGE = "💬 Tin nhắn (SMS / Zalo / Email)"
