@@ -356,7 +356,7 @@ st.markdown(h("""
       </div>
     </div></header>
     <section class="hero">
-      <div class="hero-badge">AIC 2026 • Nhóm 3: Phòng, chống lừa đảo</div>
+      <div class="hero-badge">AIC 2026 • HEY AI</div>
       <h1>Trợ lý AI nhận diện tin nhắn & đường link lừa đảo</h1>
       <p>Chấm điểm rủi ro 0–100, chỉ ra dấu hiệu bất thường và đưa ra khuyến nghị hành động rõ ràng
          cho khách hàng ngân hàng.</p>
