@@ -9,4 +9,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 .env
-safeguard.db
+*.db
+__pycache__/

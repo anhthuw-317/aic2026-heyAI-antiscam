@@ -282,6 +282,10 @@ def _clear_history() -> None:
     st.session_state.history = []
 
 
+def _clear_alerts() -> None:
+    st.session_state.alert_logs = []
+
+
 _init_auth_state()
 if "history" not in st.session_state:
     st.session_state.history = []
@@ -292,17 +296,23 @@ if "sample_key" not in st.session_state:
     _load_sample()
 
 
-def _render_auth_forms() -> None:
+def _render_auth_forms(key_prefix: str = "main") -> None:
     """Hiển thị form Đăng nhập / Đăng ký hoặc quản lý SĐT người thân."""
     email, user = _get_active_user()
 
     if email is None or user is None:
-        tab_login, tab_register = st.tabs(["🔑 Đăng nhập", "📝 Đăng ký tài khoản"])
+        tab_login, tab_register = st.tabs(
+            ["🔑 Đăng nhập", "📝 Đăng ký tài khoản"],
+        )
 
         with tab_login:
-            with st.form("form_login", clear_on_submit=False):
-                login_email = st.text_input("Email", placeholder="demo@safeguard.ai")
-                login_pw = st.text_input("Mật khẩu", type="password", placeholder="Nhập mật khẩu")
+            with st.form(f"form_login_{key_prefix}", clear_on_submit=False):
+                login_email = st.text_input(
+                    "Email", placeholder="demo@safeguard.ai", key=f"login_email_{key_prefix}"
+                )
+                login_pw = st.text_input(
+                    "Mật khẩu", type="password", placeholder="Nhập mật khẩu", key=f"login_pw_{key_prefix}"
+                )
                 submitted_login = st.form_submit_button("Đăng nhập", type="primary", **STRETCH)
             if submitted_login:
                 key = (login_email or "").strip().lower()
@@ -316,14 +326,23 @@ def _render_auth_forms() -> None:
                     st.error("Email hoặc mật khẩu chưa đúng. (Tài khoản mẫu: demo@safeguard.ai / mật khẩu: 123)")
 
         with tab_register:
-            with st.form("form_register", clear_on_submit=False):
-                reg_name = st.text_input("Họ và tên", placeholder="Ví dụ: Nguyễn Minh Anh")
-                reg_email = st.text_input("Email", placeholder="minhanh@example.com")
-                reg_pw = st.text_input("Mật khẩu", type="password", placeholder="Tối thiểu 4 ký tự")
-                reg_rel_name = st.text_input("Tên người thân tin cậy", value="Người thân")
+            with st.form(f"form_register_{key_prefix}", clear_on_submit=False):
+                reg_name = st.text_input(
+                    "Họ và tên", placeholder="Ví dụ: Nguyễn Minh Anh", key=f"reg_name_{key_prefix}"
+                )
+                reg_email = st.text_input(
+                    "Email", placeholder="minhanh@example.com", key=f"reg_email_{key_prefix}"
+                )
+                reg_pw = st.text_input(
+                    "Mật khẩu", type="password", placeholder="Tối thiểu 4 ký tự", key=f"reg_pw_{key_prefix}"
+                )
+                reg_rel_name = st.text_input(
+                    "Tên người thân tin cậy", value="Người thân", key=f"reg_rel_name_{key_prefix}"
+                )
                 reg_rel_phone = st.text_input(
                     "Số điện thoại người thân nhận cảnh báo",
                     placeholder="Ví dụ: 0912345678",
+                    key=f"reg_rel_phone_{key_prefix}",
                 )
                 submitted_reg = st.form_submit_button("Đăng ký & Lưu SĐT người thân", type="primary", **STRETCH)
 
@@ -352,16 +371,20 @@ def _render_auth_forms() -> None:
                     st.rerun()
     else:
         st.success(f"Đang đăng nhập: **{user['full_name']}** (`{email}`)")
-        with st.form("form_relative_phone"):
-            rel_name = st.text_input("Tên người thân", value=user.get("relative_name", "Người thân"))
+        with st.form(f"form_relative_phone_{key_prefix}"):
+            rel_name = st.text_input(
+                "Tên người thân", value=user.get("relative_name", "Người thân"), key=f"rel_name_{key_prefix}"
+            )
             rel_phone = st.text_input(
                 "Số điện thoại người thân nhận cảnh báo",
                 value=user.get("relative_phone", ""),
                 placeholder="09xxxxxxxx",
+                key=f"rel_phone_{key_prefix}",
             )
             auto_alert = st.checkbox(
                 "Tự động cảnh báo người thân khi phát hiện mức NGUY HIỂM",
                 value=bool(user.get("auto_alert", True)),
+                key=f"auto_alert_{key_prefix}",
             )
             saved = st.form_submit_button("💾 Lưu số điện thoại người thân", type="primary", **STRETCH)
 
@@ -376,7 +399,7 @@ def _render_auth_forms() -> None:
                 st.success("Đã cập nhật số điện thoại người thân!")
                 st.rerun()
 
-        if st.button("🚪 Đăng xuất", **STRETCH):
+        if st.button("🚪 Đăng xuất", key=f"logout_btn_{key_prefix}", **STRETCH):
             st.session_state.current_user = None
             st.rerun()
 
@@ -402,19 +425,19 @@ def _render_account_bar() -> None:
             st.markdown(f'<div class="account-title">{esc(title)}</div><p class="account-sub">{esc(sub)}</p>',
                         unsafe_allow_html=True)
         with c2:
-            if st.button(btn_label, **STRETCH):
+            if st.button(btn_label, key="toggle_account_panel_btn", **STRETCH):
                 st.session_state.auth_modal_open = not st.session_state.auth_modal_open
                 st.rerun()
 
         if st.session_state.auth_modal_open:
             st.divider()
-            _render_auth_forms()
+            _render_auth_forms(key_prefix="main")
 
 
 # Sidebar hỗ trợ mở nhanh đăng nhập / đăng ký & SĐT người thân
 with st.sidebar:
     st.markdown("### 🛡️ Tài khoản & Người thân")
-    _render_auth_forms()
+    _render_auth_forms(key_prefix="sidebar")
 
 
 # ───────────────────────── 4. LOGIC PHÂN TÍCH ─────────────────────────
@@ -501,12 +524,12 @@ def render_result(latest: dict) -> None:
         if email and user and user.get("auto_alert") and rel_phone:
             ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
             alert_msg = f"[SafeGuard AI] Cảnh báo NGUY HIỂM ({diem}/100) cho tài khoản {email} lúc {ts}."
-            if not st.session_state.alert_logs or st.session_state.alert_logs[0].get("message") != alert_msg:
+            if not st.session_state.alert_logs or st.session_state.alert_logs[0].get("Nội dung cảnh báo") != alert_msg:
                 st.session_state.alert_logs.insert(0, {
                     "Thời gian": ts,
                     "Người nhận": f"{rel_name} ({rel_phone})",
-                    "Điểm": f"{diem}/100",
-                    "message": alert_msg,
+                    "Điểm rủi ro": f"{diem}/100",
+                    "Nội dung cảnh báo": alert_msg,
                 })
                 st.session_state.alert_logs = st.session_state.alert_logs[:10]
             st.error(
@@ -637,62 +660,66 @@ if st.session_state.history:
     with st.container(border=True):
         hc1, hc2 = st.columns([4, 1])
         hc1.markdown('<div class="step-label">🕒 Nhật ký kiểm tra trong phiên làm việc</div>', unsafe_allow_html=True)
-        hc2.button("🧹 Xóa lịch sử", on_click=_clear_history, **STRETCH)
+        hc2.button("🧹 Xóa lịch sử", on_click=_clear_history, key="clear_history_btn", **STRETCH)
         st.dataframe(st.session_state.history, hide_index=True, **STRETCH)
 
 if st.session_state.alert_logs:
     with st.container(border=True):
-        st.markdown('<div class="step-label">🚨 Nhật ký cảnh báo tự động tới người thân</div>', unsafe_allow_html=True)
-        st.dataframe(
-            [{"Thời gian": x["Thời gian"], "Người nhận": x["Người nhận"], "Điểm": x["Điểm"]}
-             for x in st.session_state.alert_logs],
-            hide_index=True,
-            **STRETCH,
-        )
+        ac1, ac2 = st.columns([4, 1])
+        ac1.markdown('<div class="step-label">🚨 Nhật ký cảnh báo tự động tới người thân</div>', unsafe_allow_html=True)
+        ac2.button("🧹 Xóa cảnh báo", on_click=_clear_alerts, key="clear_alerts_btn", **STRETCH)
+        st.dataframe(st.session_state.alert_logs, hide_index=True, **STRETCH)
 
-# ───────────────────────── 7. CÁCH HOẠT ĐỘNG + AN TOÀN ─────────────────────────
+# ───────────────────────── 7. CÁCH HOẠT ĐỘNG & AN TOÀN ─────────────────────────
 st.markdown(h("""
     <div class="section-head" id="cach-hoat-dong">
-      <h2>Cách hoạt động</h2><p>Ba bước đơn giản, không cần kiến thức kỹ thuật.</p>
+      <h2>Cách SafeGuard AI hoạt động</h2>
+      <p>Quy trình đánh giá nhanh gọn giúp người dùng nhận diện rủi ro trước khi thao tác tài chính.</p>
     </div>
     <div class="grid3">
-      <div class="feature"><div class="step-no">1</div><h3>Nhập nội dung</h3>
-        <p>Dán tin nhắn SMS/Zalo/Email hoặc đường link nghi ngờ vào ô kiểm tra.</p></div>
-      <div class="feature"><div class="step-no">2</div><h3>AI phân tích</h3>
-        <p>Hệ thống xét ngữ cảnh, từ khóa gây áp lực và cấu trúc đường link.</p></div>
-      <div class="feature"><div class="step-no">3</div><h3>Nhận báo cáo</h3>
-        <p>Xem điểm rủi ro, lý do phát hiện và các bước nên làm tiếp theo.</p></div>
+      <div class="feature"><div class="step-no">1</div><h3>Tiếp nhận & làm sạch</h3>
+        <p>Nhận tin nhắn hoặc đường link, chuẩn hóa văn bản và vô hiệu hóa liên kết khi hiển thị.</p></div>
+      <div class="feature"><div class="step-no">2</div><h3>Chấm điểm & giải thích</h3>
+        <p>Tổng hợp tín hiệu bất thường thành thang điểm 0–100 kèm các lý do cụ thể dễ hiểu.</p></div>
+      <div class="feature"><div class="step-no">3</div><h3>Khuyến nghị & cảnh báo</h3>
+        <p>Đề xuất bước xử lý an toàn và kích hoạt cảnh báo người thân khi phát hiện rủi ro cao.</p></div>
     </div>
+
     <div class="section-head" id="an-toan">
-      <h2>An toàn dữ liệu & giới hạn</h2><p>Hãy đọc trước khi sử dụng.</p>
+      <h2>Nguyên tắc an toàn dữ liệu</h2>
+      <p>Lưu ý quan trọng khi kiểm tra nội dung nghi ngờ trên hệ thống.</p>
     </div>
-"""), unsafe_allow_html=True)
+    <div class="grid3">
+      <div class="feature"><div class="feature-icon">🔐</div><h3>Không chia sẻ thông tin nhạy cảm</h3>
+        <p>Tuyệt đối không dán mã OTP, mật khẩu ngân hàng, số thẻ, mã PIN hoặc số CCCD vào ô kiểm tra.</p></div>
+      <div class="feature"><div class="feature-icon">🔗</div><h3>Không bấm link trực tiếp</h3>
+        <p>Các đường link được hiển thị ở dạng đã làm an toàn để tránh truy cập nhầm trang giả mạo.</p></div>
+      <div class="feature"><div class="feature-icon">🏦</div><h3>Xác minh qua kênh chính thức</h3>
+        <p>Khi nghi ngờ, hãy liên hệ hotline hoặc ứng dụng chính thức của ngân hàng để đối chiếu.</p></div>
+    </div>
 
-engine_text = "🟢 Mô hình AI thật (đã kết nối)" if USE_REAL_MODEL else "🟡 Mô phỏng MVP (Mock)"
-with st.container(border=True):
-    st.markdown(f"**Trạng thái lõi:** {engine_text}  \n"
-                "**Phạm vi:** tin nhắn SMS/Zalo/Email và URL  \n"
-                "**Dữ liệu demo:** bộ mẫu giả lập an toàn (100% synthetic)")
-    # TODO: chỉnh câu dưới đây cho đúng kiến trúc triển khai thực tế (có gọi API ngoài hay không).
-    st.markdown(
-        "- **Không nhập** mã OTP, mật khẩu, số CCCD hoặc số tài khoản thật.\n"
-        "- Bản demo lưu thông tin tài khoản/người thân tạm thời trong phiên làm việc hiện tại; khi triển khai thực tế sẽ dùng CSDL bảo mật và kết nối kênh gửi cảnh báo.\n"
-        "- Kết quả AI chỉ hỗ trợ ra quyết định; hãy đối chiếu qua ứng dụng hoặc tổng đài chính thức của ngân hàng."
-    )
-
-# ───────────────────────── 8. CHÂN TRANG ─────────────────────────
-st.markdown(h(f"""
-    <div class="site-footer" role="contentinfo">
+    <footer class="site-footer">
       <div class="footer-grid">
-        <div><h4>🛡️ SafeGuard AI</h4>
-          <p>Trợ lý AI hỗ trợ khách hàng nhận diện tin nhắn và đường link lừa đảo ngân hàng.</p></div>
-        <div><h4>Liên kết nhanh</h4>
-          <ul><li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
-              <li><a href="#cach-hoat-dong" target="_self">Cách hoạt động</a></li>
-              <li><a href="#an-toan" target="_self">An toàn dữ liệu</a></li></ul></div>
-        <div><h4>Liên hệ</h4>
-          <p>{TEAM}<br>Cuộc thi AI Automation Innovation Challenge<br>Email: {CONTACT}</p></div>
+        <div>
+          <h4>🛡️ SafeGuard AI</h4>
+          <p>Giải pháp hỗ trợ nhận diện tin nhắn và đường link lừa đảo ngân hàng cho người dùng phổ thông.</p>
+          <p>Đội thi: <strong>""" + esc(TEAM) + """</strong></p>
+        </div>
+        <div>
+          <h4>Điều hướng nhanh</h4>
+          <ul>
+            <li><a href="#top" target="_self">Đầu trang</a></li>
+            <li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
+            <li><a href="#cach-hoat-dong" target="_self">Cách hoạt động</a></li>
+            <li><a href="#an-toan" target="_self">An toàn dữ liệu</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Liên hệ hỗ trợ</h4>
+          <p>Email: <a href="mailto:""" + esc(CONTACT) + """">""" + esc(CONTACT) + """</a></p>
+          <p>Chế độ mô hình: """ + ("Mô hình thực" if USE_REAL_MODEL else "Phân tích quy tắc / MVP") + """</p>
+        </div>
       </div>
-      <div class="copyright">© 2026 {TEAM}. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
-    </div>
+      <div class="copyright">© 2026 SafeGuard AI · """ + esc(TEAM) + """. Sản phẩm phục vụ mục đích đánh giá và hỗ trợ phòng ngừa rủi ro.</div>
+    </footer>
 """), unsafe_allow_html=True)
