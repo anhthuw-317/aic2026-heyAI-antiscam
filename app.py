@@ -8,12 +8,12 @@ Khuyến nghị: đặt file config.toml vào .streamlit/config.toml để ép t
 """
 from __future__ import annotations
 
+from datetime import datetime
 import html
 import re
 import time
 
 import streamlit as st
-
 from predictor import USE_REAL_MODEL, predict
 from sample_data import SAMPLE_CASES
 
@@ -68,6 +68,19 @@ def esc(text) -> str:
 def defang(url: str) -> str:
     """Vô hiệu hóa link để người xem không bấm nhầm: http→hxxp, '.'→'[.]'."""
     return re.sub(r"^http", "hxxp", url, flags=re.I).replace(".", "[.]")
+
+
+def normalize_phone(phone: str) -> str:
+    """Chuẩn hóa số điện thoại để kiểm tra hợp lệ cơ bản."""
+    digits = re.sub(r"\D+", "", phone or "")
+    if digits.startswith("84") and len(digits) == 11:
+        digits = "0" + digits[2:]
+    return digits
+
+
+def is_valid_vn_phone(phone: str) -> bool:
+    norm = normalize_phone(phone)
+    return bool(re.fullmatch(r"0\d{9}", norm))
 
 
 # ───────────────────────── 2. GIAO DIỆN (CSS) ─────────────────────────
@@ -166,6 +179,13 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
 .stButton > button:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
 .stButton > button:disabled{opacity:.5; cursor:not-allowed}
 
+/* Thanh trạng thái tài khoản / người thân */
+.account-banner{background:#FFFFFF; border:1px solid var(--border); border-left:4px solid var(--primary);
+  border-radius:14px; padding:.85rem 1.1rem; box-shadow:var(--shadow); margin-bottom:1.1rem;
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem}
+.account-title{font-weight:700; color:var(--text); font-size:.98rem}
+.account-sub{color:var(--muted) !important; font-size:.9rem; margin:.15rem 0 0}
+
 /* Kết quả */
 .result-top{display:flex; gap:1.1rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem}
 .gauge{width:124px; height:124px; border-radius:50%; display:grid; place-items:center; flex:none}
@@ -217,7 +237,34 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
 st.markdown(CSS, unsafe_allow_html=True)
 
 
-# ───────────────────────── 3. TRẠNG THÁI PHIÊN ─────────────────────────
+# ───────────────────────── 3. TRẠNG THÁI PHIÊN & ĐĂNG NHẬP ─────────────────────────
+def _init_auth_state() -> None:
+    if "users" not in st.session_state:
+        st.session_state.users = {
+            "demo@safeguard.ai": {
+                "full_name": "Người dùng Demo",
+                "password": "123",
+                "relative_name": "Người thân",
+                "relative_phone": "0901234567",
+                "auto_alert": True,
+            }
+        }
+    if "current_user" not in st.session_state:
+        st.session_state.current_user = None
+    if "auth_modal_open" not in st.session_state:
+        st.session_state.auth_modal_open = False
+    if "alert_logs" not in st.session_state:
+        st.session_state.alert_logs = []
+
+
+def _get_active_user() -> tuple[str | None, dict | None]:
+    _init_auth_state()
+    email = st.session_state.current_user
+    if not email or email not in st.session_state.users:
+        return None, None
+    return email, st.session_state.users[email]
+
+
 def _load_sample() -> None:
     """Điền nội dung + loại dữ liệu theo kịch bản mẫu đang chọn."""
     sample = SAMPLE_CASES[st.session_state.sample_key]
@@ -235,6 +282,7 @@ def _clear_history() -> None:
     st.session_state.history = []
 
 
+_init_auth_state()
 if "history" not in st.session_state:
     st.session_state.history = []
 if "latest_result" not in st.session_state:
@@ -242,6 +290,131 @@ if "latest_result" not in st.session_state:
 if "sample_key" not in st.session_state:
     st.session_state.sample_key = list(SAMPLE_CASES.keys())[0]
     _load_sample()
+
+
+def _render_auth_forms() -> None:
+    """Hiển thị form Đăng nhập / Đăng ký hoặc quản lý SĐT người thân."""
+    email, user = _get_active_user()
+
+    if email is None or user is None:
+        tab_login, tab_register = st.tabs(["🔑 Đăng nhập", "📝 Đăng ký tài khoản"])
+
+        with tab_login:
+            with st.form("form_login", clear_on_submit=False):
+                login_email = st.text_input("Email", placeholder="demo@safeguard.ai")
+                login_pw = st.text_input("Mật khẩu", type="password", placeholder="Nhập mật khẩu")
+                submitted_login = st.form_submit_button("Đăng nhập", type="primary", **STRETCH)
+            if submitted_login:
+                key = (login_email or "").strip().lower()
+                rec = st.session_state.users.get(key)
+                if rec and rec["password"] == login_pw:
+                    st.session_state.current_user = key
+                    st.session_state.auth_modal_open = False
+                    st.success(f"Đăng nhập thành công! Xin chào {rec['full_name']}.")
+                    st.rerun()
+                else:
+                    st.error("Email hoặc mật khẩu chưa đúng. (Tài khoản mẫu: demo@safeguard.ai / mật khẩu: 123)")
+
+        with tab_register:
+            with st.form("form_register", clear_on_submit=False):
+                reg_name = st.text_input("Họ và tên", placeholder="Ví dụ: Nguyễn Minh Anh")
+                reg_email = st.text_input("Email", placeholder="minhanh@example.com")
+                reg_pw = st.text_input("Mật khẩu", type="password", placeholder="Tối thiểu 4 ký tự")
+                reg_rel_name = st.text_input("Tên người thân tin cậy", value="Người thân")
+                reg_rel_phone = st.text_input(
+                    "Số điện thoại người thân nhận cảnh báo",
+                    placeholder="Ví dụ: 0912345678",
+                )
+                submitted_reg = st.form_submit_button("Đăng ký & Lưu SĐT người thân", type="primary", **STRETCH)
+
+            if submitted_reg:
+                key = (reg_email or "").strip().lower()
+                phone_clean = normalize_phone(reg_rel_phone)
+                if not key or "@" not in key:
+                    st.error("Vui lòng nhập địa chỉ email hợp lệ.")
+                elif len(reg_pw or "") < 4:
+                    st.error("Mật khẩu cần ít nhất 4 ký tự.")
+                elif key in st.session_state.users:
+                    st.error("Email này đã được đăng ký.")
+                elif reg_rel_phone.strip() and not is_valid_vn_phone(reg_rel_phone):
+                    st.error("Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678).")
+                else:
+                    st.session_state.users[key] = {
+                        "full_name": (reg_name or "").strip() or "Người dùng mới",
+                        "password": reg_pw,
+                        "relative_name": (reg_rel_name or "").strip() or "Người thân",
+                        "relative_phone": phone_clean,
+                        "auto_alert": bool(phone_clean),
+                    }
+                    st.session_state.current_user = key
+                    st.session_state.auth_modal_open = False
+                    st.success("Đăng ký tài khoản và lưu số điện thoại người thân thành công!")
+                    st.rerun()
+    else:
+        st.success(f"Đang đăng nhập: **{user['full_name']}** (`{email}`)")
+        with st.form("form_relative_phone"):
+            rel_name = st.text_input("Tên người thân", value=user.get("relative_name", "Người thân"))
+            rel_phone = st.text_input(
+                "Số điện thoại người thân nhận cảnh báo",
+                value=user.get("relative_phone", ""),
+                placeholder="09xxxxxxxx",
+            )
+            auto_alert = st.checkbox(
+                "Tự động cảnh báo người thân khi phát hiện mức NGUY HIỂM",
+                value=bool(user.get("auto_alert", True)),
+            )
+            saved = st.form_submit_button("💾 Lưu số điện thoại người thân", type="primary", **STRETCH)
+
+        if saved:
+            phone_clean = normalize_phone(rel_phone)
+            if rel_phone.strip() and not is_valid_vn_phone(rel_phone):
+                st.error("Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678).")
+            else:
+                user["relative_name"] = (rel_name or "").strip() or "Người thân"
+                user["relative_phone"] = phone_clean
+                user["auto_alert"] = auto_alert
+                st.success("Đã cập nhật số điện thoại người thân!")
+                st.rerun()
+
+        if st.button("🚪 Đăng xuất", **STRETCH):
+            st.session_state.current_user = None
+            st.rerun()
+
+
+def _render_account_bar() -> None:
+    """Thanh tóm tắt trạng thái tài khoản & SĐT người thân ngay trên trang chính."""
+    email, user = _get_active_user()
+    if email and user:
+        phone_display = user.get("relative_phone") or "Chưa cập nhật"
+        rel_name = user.get("relative_name") or "Người thân"
+        auto_status = "Bật" if user.get("auto_alert") and user.get("relative_phone") else "Tắt"
+        title = f"👤 Tài khoản: {user['full_name']} ({email})"
+        sub = f"📞 Người thân ({rel_name}): {phone_display} · Cảnh báo tự động mức Nguy hiểm: {auto_status}"
+        btn_label = "⚙️ Quản lý tài khoản & SĐT người thân"
+    else:
+        title = "👤 Bạn chưa đăng nhập tài khoản"
+        sub = "Đăng nhập hoặc đăng ký để lưu SĐT người thân tin cậy và kích hoạt cảnh báo tự động khi gặp rủi ro Nguy hiểm."
+        btn_label = "🔐 Đăng nhập / Đăng ký"
+
+    with st.container(border=True):
+        c1, c2 = st.columns([3.2, 1.3], vertical_alignment="center")
+        with c1:
+            st.markdown(f'<div class="account-title">{esc(title)}</div><p class="account-sub">{esc(sub)}</p>',
+                        unsafe_allow_html=True)
+        with c2:
+            if st.button(btn_label, **STRETCH):
+                st.session_state.auth_modal_open = not st.session_state.auth_modal_open
+                st.rerun()
+
+        if st.session_state.auth_modal_open:
+            st.divider()
+            _render_auth_forms()
+
+
+# Sidebar hỗ trợ mở nhanh đăng nhập / đăng ký & SĐT người thân
+with st.sidebar:
+    st.markdown("### 🛡️ Tài khoản & Người thân")
+    _render_auth_forms()
 
 
 # ───────────────────────── 4. LOGIC PHÂN TÍCH ─────────────────────────
@@ -320,14 +493,31 @@ def render_result(latest: dict) -> None:
     st.markdown('<div class="sub-title">💡 Khuyến nghị hành động an toàn</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="advice-card">{esc(advice)}</div>', unsafe_allow_html=True)
 
-    # Bản tóm tắt để sao chép (st.code có sẵn nút copy)
-    summary = "\n".join(
-        [f"[SafeGuard AI] Mức cảnh báo: {lv['headline']} ({diem}/100)"]
-        + [f"- {r}" for r in reasons]
-        + [f"Khuyến nghị: {advice}"]
-    )
-    with st.expander("📋 Sao chép cảnh báo để gửi cho người thân"):
-        st.code(summary, language=None)
+    # Trạng thái cảnh báo tự động cho người thân khi ở mức Nguy hiểm
+    if muc == "Nguy hiểm":
+        email, user = _get_active_user()
+        rel_phone = (user or {}).get("relative_phone", "")
+        rel_name = (user or {}).get("relative_name", "Người thân")
+        if email and user and user.get("auto_alert") and rel_phone:
+            ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+            alert_msg = f"[SafeGuard AI] Cảnh báo NGUY HIỂM ({diem}/100) cho tài khoản {email} lúc {ts}."
+            if not st.session_state.alert_logs or st.session_state.alert_logs[0].get("message") != alert_msg:
+                st.session_state.alert_logs.insert(0, {
+                    "Thời gian": ts,
+                    "Người nhận": f"{rel_name} ({rel_phone})",
+                    "Điểm": f"{diem}/100",
+                    "message": alert_msg,
+                })
+                st.session_state.alert_logs = st.session_state.alert_logs[:10]
+            st.error(
+                f"🚨 **Đã kích hoạt cảnh báo tự động** tới **{rel_name}** qua SĐT **{rel_phone}** "
+                f"(mức cảnh báo: NGUY HIỂM – {diem}/100)."
+            )
+        else:
+            st.warning(
+                "⚠️ Nội dung ở mức **NGUY HIỂM**, nhưng bạn chưa đăng nhập hoặc chưa lưu **SĐT người thân** "
+                "để nhận cảnh báo tự động. Hãy bấm **Đăng nhập / Đăng ký** ở phía trên để cấu hình."
+            )
 
     kind = "Tin nhắn" if latest["loai"] == "tin_nhan" else "Đường link"
     st.markdown(f'<div class="meta">⏱️ Phản hồi: {latest["elapsed_ms"]:.1f} ms · Loại dữ liệu: {kind}</div>',
@@ -368,6 +558,8 @@ st.markdown(h("""
         <span class="chip">Khuyến nghị hành động</span></div>
     </section>
 """), unsafe_allow_html=True)
+
+_render_account_bar()
 
 st.markdown(h("""
     <div class="grid3">
@@ -448,6 +640,16 @@ if st.session_state.history:
         hc2.button("🧹 Xóa lịch sử", on_click=_clear_history, **STRETCH)
         st.dataframe(st.session_state.history, hide_index=True, **STRETCH)
 
+if st.session_state.alert_logs:
+    with st.container(border=True):
+        st.markdown('<div class="step-label">🚨 Nhật ký cảnh báo tự động tới người thân</div>', unsafe_allow_html=True)
+        st.dataframe(
+            [{"Thời gian": x["Thời gian"], "Người nhận": x["Người nhận"], "Điểm": x["Điểm"]}
+             for x in st.session_state.alert_logs],
+            hide_index=True,
+            **STRETCH,
+        )
+
 # ───────────────────────── 7. CÁCH HOẠT ĐỘNG + AN TOÀN ─────────────────────────
 st.markdown(h("""
     <div class="section-head" id="cach-hoat-dong">
@@ -474,7 +676,7 @@ with st.container(border=True):
     # TODO: chỉnh câu dưới đây cho đúng kiến trúc triển khai thực tế (có gọi API ngoài hay không).
     st.markdown(
         "- **Không nhập** mã OTP, mật khẩu, số CCCD hoặc số tài khoản thật.\n"
-        "- Bản demo chỉ giữ kết quả trong phiên làm việc hiện tại, không ghi vào cơ sở dữ liệu.\n"
+        "- Bản demo lưu thông tin tài khoản/người thân tạm thời trong phiên làm việc hiện tại; khi triển khai thực tế sẽ dùng CSDL bảo mật và kết nối kênh gửi cảnh báo.\n"
         "- Kết quả AI chỉ hỗ trợ ra quyết định; hãy đối chiếu qua ứng dụng hoặc tổng đài chính thức của ngân hàng."
     )
 
