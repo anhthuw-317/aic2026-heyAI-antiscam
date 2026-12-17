@@ -973,3 +973,20 @@ st.markdown(h("""
       <div class="copyright">© 2026 SafeGuard AI · """ + esc(TEAM) + """. Sản phẩm phục vụ mục đích đánh giá và hỗ trợ phòng ngừa rủi ro.</div>
     </footer>
 """), unsafe_allow_html=True)
+
+# ───────────────────────── 8. CHÂN TRANG ─────────────────────────
+st.markdown(h(f"""
+    <div class="site-footer" role="contentinfo">
+      <div class="footer-grid">
+        <div><h4>🛡️ SafeGuard AI</h4>
+          <p>Trợ lý AI hỗ trợ khách hàng nhận diện tin nhắn và đường link lừa đảo ngân hàng.</p></div>
+        <div><h4>Liên kết nhanh</h4>
+          <ul><li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
+              <li><a href="#cach-hoat-dong" target="_self">Cách hoạt động</a></li>
+              <li><a href="#an-toan" target="_self">An toàn dữ liệu</a></li></ul></div>
+        <div><h4>Liên hệ</h4>
+          <p>{TEAM}<br>Cuộc thi AI Automation Innovation Challenge<br>Email: {CONTACT}</p></div>
+      </div>
+      <div class="copyright">© 2026 {TEAM}. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
+    </div>
+"""), unsafe_allow_html=True)
