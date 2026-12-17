@@ -17,7 +17,9 @@ def get_connection(db_path: str = DB_PATH) -> sqlite3.Connection:
 def _hash_password(password: str, salt: Optional[str] = None) -> str:
     if salt is None:
         salt = os.urandom(16).hex()
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
     return f"{salt}${digest}"
 
 
@@ -25,8 +27,16 @@ def _verify_password(password: str, stored_hash: str) -> bool:
     if "$" not in stored_hash:
         return hashlib.sha256(password.encode("utf-8")).hexdigest() == stored_hash
     salt, digest = stored_hash.split("$", 1)
-    check_digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    check_digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000
+    ).hex()
     return check_digest == digest
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, col_def: str) -> None:
+    cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def};")
 
 
 def init_db(db_path: str = DB_PATH) -> None:
@@ -35,10 +45,11 @@ def init_db(db_path: str = DB_PATH) -> None:
             """
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT NOT NULL UNIQUE,
+                email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
                 full_name TEXT DEFAULT '',
                 phone TEXT DEFAULT '',
+                auto_alert INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             );
 
@@ -61,109 +72,192 @@ def init_db(db_path: str = DB_PATH) -> None:
                 risk_score REAL NOT NULL DEFAULT 0.0,
                 risk_level TEXT NOT NULL DEFAULT 'SAFE',
                 verdict TEXT DEFAULT '',
+                elapsed_ms REAL NOT NULL DEFAULT 0.0,
                 alert_sent INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS alert_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                recipient_label TEXT NOT NULL,
+                risk_score TEXT NOT NULL,
+                message TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
             );
             """
         )
+        _ensure_column(conn, "users", "auto_alert", "INTEGER NOT NULL DEFAULT 1")
+        _ensure_column(conn, "scan_logs", "elapsed_ms", "REAL NOT NULL DEFAULT 0.0")
         conn.commit()
 
-
-def create_user(
-    username: str,
-    password: str,
-    full_name: str = "",
-    phone: str = "",
-    db_path: str = DB_PATH,
-) -> Tuple[bool, str]:
-    init_db(db_path)
-    clean_user = username.strip()
-    if not clean_user or not password:
-        return False, "Tên đăng nhập và mật khẩu không được để trống."
-    now = datetime.now().isoformat(timespec="seconds")
-    pw_hash = _hash_password(password)
-    try:
-        with get_connection(db_path) as conn:
-            conn.execute(
-                """
-                INSERT INTO users (username, password_hash, full_name, phone, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (clean_user, pw_hash, full_name.strip(), phone.strip(), now),
-            )
-            conn.commit()
-        return True, "Đăng ký tài khoản thành công."
-    except sqlite3.IntegrityError:
-        return False, "Tên đăng nhập đã tồn tại."
+    seed_demo_user(db_path=db_path)
 
 
-def authenticate_user(username: str, password: str, db_path: str = DB_PATH) -> Optional[Dict[str, Any]]:
-    init_db(db_path)
+def seed_demo_user(db_path: str = DB_PATH) -> None:
+    demo_email = "demo@safeguard.ai"
     with get_connection(db_path) as conn:
-        row = conn.execute(
-            "SELECT id, username, password_hash, full_name, phone, created_at FROM users WHERE username = ?",
-            (username.strip(),),
-        ).fetchone()
-    if not row or not _verify_password(password, row["password_hash"]):
-        return None
-    return {
-        "id": row["id"],
-        "username": row["username"],
-        "full_name": row["full_name"],
-        "phone": row["phone"],
-        "created_at": row["created_at"],
-    }
-
-
-def add_trusted_contact(
-    user_id: int,
-    contact_name: str,
-    phone: str,
-    relationship: str = "",
-    notify_enabled: bool = True,
-    db_path: str = DB_PATH,
-) -> Tuple[bool, str]:
-    init_db(db_path)
-    if not contact_name.strip() or not phone.strip():
-        return False, "Vui lòng nhập đầy đủ tên và số điện thoại người thân."
-    now = datetime.now().isoformat(timespec="seconds")
-    with get_connection(db_path) as conn:
+        existing = conn.execute("SELECT id FROM users WHERE email = ?", (demo_email,)).fetchone()
+        if existing:
+            return
+        now = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+        pw_hash = _hash_password("123")
+        cur = conn.execute(
+            """
+            INSERT INTO users (email, password_hash, full_name, phone, auto_alert, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (demo_email, pw_hash, "Người dùng Demo", "0901234567", 1, now),
+        )
+        user_id = int(cur.lastrowid)
         conn.execute(
             """
             INSERT INTO trusted_contacts (user_id, contact_name, phone, relationship, notify_enabled, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (user_id, contact_name.strip(), phone.strip(), relationship.strip(), 1 if notify_enabled else 0, now),
+            (user_id, "Người thân", "0901234567", "Gia đình", 1, now),
         )
         conn.commit()
-    return True, "Đã thêm người thân tin cậy."
 
 
-def get_trusted_contacts(user_id: int, db_path: str = DB_PATH) -> List[Dict[str, Any]]:
+def create_user(
+    email: str,
+    password: str,
+    full_name: str = "",
+    relative_name: str = "Người thân",
+    relative_phone: str = "",
+    auto_alert: bool = True,
+    db_path: str = DB_PATH,
+) -> Tuple[bool, str]:
     init_db(db_path)
+    clean_email = (email or "").strip().lower()
+    if not clean_email or "@" not in clean_email:
+        return False, "Vui lòng nhập địa chỉ email hợp lệ."
+    if not password or len(password) < 4:
+        return False, "Mật khẩu cần ít nhất 4 ký tự."
+
+    now = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+    pw_hash = _hash_password(password)
+    clean_phone = (relative_phone or "").strip()
+    clean_rel_name = (relative_name or "").strip() or "Người thân"
+    clean_full_name = (full_name or "").strip() or "Người dùng mới"
+
+    try:
+        with get_connection(db_path) as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO users (email, password_hash, full_name, phone, auto_alert, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (clean_email, pw_hash, clean_full_name, clean_phone, 1 if auto_alert else 0, now),
+            )
+            user_id = int(cur.lastrowid)
+            if clean_phone:
+                conn.execute(
+                    """
+                    INSERT INTO trusted_contacts (user_id, contact_name, phone, relationship, notify_enabled, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (user_id, clean_rel_name, clean_phone, "Người thân tin cậy", 1 if auto_alert else 0, now),
+                )
+            conn.commit()
+        return True, "Đăng ký tài khoản và lưu vào cơ sở dữ liệu thành công."
+    except sqlite3.IntegrityError:
+        return False, "Email này đã được đăng ký."
+
+
+def get_user_profile(email: str, db_path: str = DB_PATH) -> Optional[Dict[str, Any]]:
+    init_db(db_path)
+    clean_email = (email or "").strip().lower()
+    if not clean_email:
+        return None
     with get_connection(db_path) as conn:
-        rows = conn.execute(
+        user_row = conn.execute(
+            "SELECT id, email, full_name, phone, auto_alert, created_at FROM users WHERE email = ?",
+            (clean_email,),
+        ).fetchone()
+        if not user_row:
+            return None
+        contact_row = conn.execute(
             """
-            SELECT id, user_id, contact_name, phone, relationship, notify_enabled, created_at
+            SELECT id, contact_name, phone, relationship, notify_enabled
             FROM trusted_contacts
             WHERE user_id = ?
             ORDER BY id DESC
+            LIMIT 1
             """,
-            (user_id,),
-        ).fetchall()
-    return [dict(r) for r in rows]
+            (user_row["id"],),
+        ).fetchone()
+
+    rel_name = (contact_row["contact_name"] if contact_row else "") or "Người thân"
+    rel_phone = (contact_row["phone"] if contact_row else "") or (user_row["phone"] or "")
+    return {
+        "id": int(user_row["id"]),
+        "email": user_row["email"],
+        "full_name": user_row["full_name"] or "Người dùng",
+        "relative_name": rel_name,
+        "relative_phone": rel_phone,
+        "auto_alert": bool(user_row["auto_alert"]),
+        "created_at": user_row["created_at"],
+    }
 
 
-def delete_trusted_contact(contact_id: int, user_id: int, db_path: str = DB_PATH) -> bool:
+def authenticate_user(email: str, password: str, db_path: str = DB_PATH) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
     init_db(db_path)
+    clean_email = (email or "").strip().lower()
     with get_connection(db_path) as conn:
-        cur = conn.execute(
-            "DELETE FROM trusted_contacts WHERE id = ? AND user_id = ?",
-            (contact_id, user_id),
+        row = conn.execute(
+            "SELECT id, email, password_hash FROM users WHERE email = ?",
+            (clean_email,),
+        ).fetchone()
+    if not row or not _verify_password(password or "", row["password_hash"]):
+        return False, "Email hoặc mật khẩu chưa đúng. (Tài khoản mẫu: demo@safeguard.ai / mật khẩu: 123)", None
+    profile = get_user_profile(clean_email, db_path=db_path)
+    return True, f"Đăng nhập thành công! Xin chào {profile['full_name'] if profile else clean_email}.", profile
+
+
+def update_relative_contact(
+    user_id: int,
+    relative_name: str,
+    relative_phone: str,
+    auto_alert: bool,
+    db_path: str = DB_PATH,
+) -> Tuple[bool, str]:
+    init_db(db_path)
+    clean_name = (relative_name or "").strip() or "Người thân"
+    clean_phone = (relative_phone or "").strip()
+    now = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            "UPDATE users SET phone = ?, auto_alert = ? WHERE id = ?",
+            (clean_phone, 1 if auto_alert else 0, user_id),
         )
+        existing = conn.execute(
+            "SELECT id FROM trusted_contacts WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                """
+                UPDATE trusted_contacts
+                SET contact_name = ?, phone = ?, notify_enabled = ?
+                WHERE id = ?
+                """,
+                (clean_name, clean_phone, 1 if auto_alert else 0, existing["id"]),
+            )
+        elif clean_phone:
+            conn.execute(
+                """
+                INSERT INTO trusted_contacts (user_id, contact_name, phone, relationship, notify_enabled, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (user_id, clean_name, clean_phone, "Người thân tin cậy", 1 if auto_alert else 0, now),
+            )
         conn.commit()
-    return cur.rowcount > 0
+    return True, "Đã lưu số điện thoại người thân vào cơ sở dữ liệu."
 
 
 def log_scan_result(
@@ -172,25 +266,29 @@ def log_scan_result(
     risk_score: float,
     risk_level: str,
     verdict: str = "",
+    elapsed_ms: float = 0.0,
     user_id: Optional[int] = None,
     alert_sent: bool = False,
     db_path: str = DB_PATH,
 ) -> int:
     init_db(db_path)
-    now = datetime.now().isoformat(timespec="seconds")
+    now = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
     with get_connection(db_path) as conn:
         cur = conn.execute(
             """
-            INSERT INTO scan_logs (user_id, input_type, content, risk_score, risk_level, verdict, alert_sent, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO scan_logs (
+                user_id, input_type, content, risk_score, risk_level, verdict, elapsed_ms, alert_sent, created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user_id,
-                input_type.strip().upper(),
+                (input_type or "").strip(),
                 content,
                 float(risk_score),
-                risk_level.strip().upper(),
+                (risk_level or "").strip(),
                 verdict,
+                float(elapsed_ms),
                 1 if alert_sent else 0,
                 now,
             ),
@@ -201,7 +299,7 @@ def log_scan_result(
 
 def get_scan_logs(
     user_id: Optional[int] = None,
-    limit: int = 50,
+    limit: int = 6,
     db_path: str = DB_PATH,
 ) -> List[Dict[str, Any]]:
     init_db(db_path)
@@ -209,7 +307,7 @@ def get_scan_logs(
         if user_id is not None:
             rows = conn.execute(
                 """
-                SELECT id, user_id, input_type, content, risk_score, risk_level, verdict, alert_sent, created_at
+                SELECT id, user_id, input_type, content, risk_score, risk_level, verdict, elapsed_ms, alert_sent, created_at
                 FROM scan_logs
                 WHERE user_id = ?
                 ORDER BY id DESC
@@ -220,14 +318,91 @@ def get_scan_logs(
         else:
             rows = conn.execute(
                 """
-                SELECT id, user_id, input_type, content, risk_score, risk_level, verdict, alert_sent, created_at
+                SELECT id, user_id, input_type, content, risk_score, risk_level, verdict, elapsed_ms, alert_sent, created_at
                 FROM scan_logs
+                WHERE user_id IS NULL
                 ORDER BY id DESC
                 LIMIT ?
                 """,
                 (limit,),
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+def clear_scan_logs(user_id: Optional[int] = None, db_path: str = DB_PATH) -> None:
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if user_id is not None:
+            conn.execute("DELETE FROM scan_logs WHERE user_id = ?", (user_id,))
+        else:
+            conn.execute("DELETE FROM scan_logs WHERE user_id IS NULL")
+        conn.commit()
+
+
+def log_alert_event(
+    recipient_label: str,
+    risk_score_label: str,
+    message: str,
+    user_id: Optional[int] = None,
+    db_path: str = DB_PATH,
+) -> Tuple[bool, str]:
+    init_db(db_path)
+    now = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+    with get_connection(db_path) as conn:
+        latest = conn.execute(
+            "SELECT message FROM alert_logs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if latest and latest["message"] == message:
+            return False, now
+        conn.execute(
+            """
+            INSERT INTO alert_logs (user_id, recipient_label, risk_score, message, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (user_id, recipient_label, risk_score_label, message, now),
+        )
+        conn.commit()
+    return True, now
+
+
+def get_alert_logs(user_id: Optional[int] = None, limit: int = 10, db_path: str = DB_PATH) -> List[Dict[str, Any]]:
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if user_id is not None:
+            rows = conn.execute(
+                """
+                SELECT created_at AS "Thời gian", recipient_label AS "Người nhận",
+                       risk_score AS "Điểm rủi ro", message AS "Nội dung cảnh báo"
+                FROM alert_logs
+                WHERE user_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (user_id, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT created_at AS "Thời gian", recipient_label AS "Người nhận",
+                       risk_score AS "Điểm rủi ro", message AS "Nội dung cảnh báo"
+                FROM alert_logs
+                WHERE user_id IS NULL
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def clear_alert_logs(user_id: Optional[int] = None, db_path: str = DB_PATH) -> None:
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        if user_id is not None:
+            conn.execute("DELETE FROM alert_logs WHERE user_id = ?", (user_id,))
+        else:
+            conn.execute("DELETE FROM alert_logs WHERE user_id IS NULL")
+        conn.commit()
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ SafeGuard AI – Trợ lý AI nhận diện tin nhắn & đường link lừa đ
 AIC 2026 – HEY AI
 
 Chạy:  streamlit run app.py
-Cần cùng thư mục:  predictor.py (predict, USE_REAL_MODEL), sample_data.py (SAMPLE_CASES)
+Cần cùng thư mục:  predictor.py (predict, USE_REAL_MODEL), sample_data.py (SAMPLE_CASES), database.py
 Khuyến nghị: đặt file config.toml vào .streamlit/config.toml để ép theme sáng.
 """
 from __future__ import annotations
@@ -17,6 +17,13 @@ import streamlit as st
 from predictor import USE_REAL_MODEL, predict
 from sample_data import SAMPLE_CASES
 
+try:
+    import database as db
+    DB_AVAILABLE = True
+except Exception:  # noqa: BLE001
+    db = None
+    DB_AVAILABLE = False
+
 # ───────────────────────── 1. CẤU HÌNH CHUNG ─────────────────────────
 st.set_page_config(
     page_title="SafeGuard AI | Phòng chống lừa đảo ngân hàng – AIC 2026",
@@ -26,7 +33,7 @@ st.set_page_config(
 )
 
 TEAM = "HEY AI – AIC 2026"
-CONTACT = "leanhthu31706@gmail.com"  # TODO: thay bằng email thật của nhóm
+CONTACT = "leanhthu31706@gmail.com"
 MAX_CHARS = 2000
 
 TYPE_MESSAGE = "💬 Tin nhắn (SMS / Zalo / Email)"
@@ -51,7 +58,6 @@ def _st_version() -> tuple[int, int]:
     return int(parts[0]), int(parts[1])
 
 
-# Streamlit ≥ 1.50 dùng width="stretch"; bản cũ dùng use_container_width
 STRETCH = {"width": "stretch"} if _st_version() >= (1, 50) else {"use_container_width": True}
 
 
@@ -97,7 +103,6 @@ CSS = """
 }
 html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
 
-/* Ẩn thanh mặc định của Streamlit để dùng thanh điều hướng riêng */
 #MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"],
 [data-testid="stDecoration"], [data-testid="stHeaderActionElements"]{display:none !important}
 
@@ -107,7 +112,6 @@ html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
 .stApp p,.stApp li{line-height:1.6}
 .block-container{max-width:1200px; padding:5.5rem 1.25rem 2rem}
 
-/* Thanh điều hướng cố định */
 .topbar{position:fixed; top:0; left:0; right:0; z-index:1000; background:rgba(255,255,255,.94);
   backdrop-filter:blur(8px); border-bottom:1px solid var(--border)}
 .topbar-inner{max-width:1200px; margin:0 auto; padding:.7rem 1.25rem; display:flex; align-items:center; gap:1.25rem}
@@ -129,7 +133,6 @@ html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
   border-radius:12px; box-shadow:var(--shadow); padding:.5rem; display:flex; flex-direction:column}
 .menu a{padding:.6rem .75rem; border-radius:8px}
 
-/* Hero */
 .hero{background:linear-gradient(125deg,#071937 0%,#0B3A6F 55%,#14509A 100%); border-radius:20px;
   padding:2.2rem 2.2rem 2rem; box-shadow:0 14px 34px rgba(7,25,55,.2); margin-bottom:1.25rem}
 .hero-badge{display:inline-block; background:rgba(56,189,248,.16); border:1px solid rgba(125,211,252,.45);
@@ -144,7 +147,6 @@ html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
 .chips{display:flex; flex-wrap:wrap; gap:.5rem}
 .chip{background:rgba(255,255,255,.1); color:#E2E8F0 !important; font-size:.85rem; padding:.3rem .75rem; border-radius:999px}
 
-/* Lưới tính năng / các bước */
 .grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; margin:0 0 1.6rem}
 .feature{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
   padding:1.1rem 1.25rem; box-shadow:var(--shadow); transition:transform .2s, box-shadow .2s}
@@ -160,11 +162,9 @@ html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
 .section-head p{color:var(--muted) !important; margin:0}
 .step-label{font-weight:600; color:var(--primary); font-size:.95rem; margin:.2rem 0 .35rem}
 
-/* Thẻ bao các widget (st.container(border=True)) */
 [data-testid="stVerticalBlockBorderWrapper"]{background:var(--surface); border:1px solid var(--border) !important;
   border-radius:var(--radius) !important; box-shadow:var(--shadow); padding:.35rem .4rem}
 
-/* Ô nhập & nút */
 .stTextArea textarea{font-size:1rem; line-height:1.6; border-radius:12px}
 div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12px !important}
 .stButton > button{min-height:48px; border-radius:12px; font-weight:600; transition:all .2s ease;
@@ -179,14 +179,9 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
 .stButton > button:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
 .stButton > button:disabled{opacity:.5; cursor:not-allowed}
 
-/* Thanh trạng thái tài khoản / người thân */
-.account-banner{background:#FFFFFF; border:1px solid var(--border); border-left:4px solid var(--primary);
-  border-radius:14px; padding:.85rem 1.1rem; box-shadow:var(--shadow); margin-bottom:1.1rem;
-  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem}
 .account-title{font-weight:700; color:var(--text); font-size:.98rem}
 .account-sub{color:var(--muted) !important; font-size:.9rem; margin:.15rem 0 0}
 
-/* Kết quả */
 .result-top{display:flex; gap:1.1rem; align-items:center; flex-wrap:wrap; margin-bottom:1rem}
 .gauge{width:124px; height:124px; border-radius:50%; display:grid; place-items:center; flex:none}
 .gauge-inner{width:96px; height:96px; border-radius:50%; background:#fff; display:flex; flex-direction:column;
@@ -212,7 +207,6 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
   background:#F8FAFC; color:var(--muted)}
 .empty-state h4{color:var(--text); margin:.5rem 0 .35rem}
 
-/* Chân trang */
 .site-footer{margin-top:2.2rem; background:#071937; color:#CBD5E1; border-radius:20px; padding:1.8rem 2rem}
 .footer-grid{display:grid; grid-template-columns:1.6fr 1fr 1.2fr; gap:1.5rem}
 .site-footer h4{color:#fff !important; font:700 1rem 'Be Vietnam Pro',sans-serif; margin:0 0 .6rem; padding:0}
@@ -222,7 +216,6 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
 .site-footer ul{list-style:none; padding:0; margin:0}
 .copyright{border-top:1px solid rgba(255,255,255,.14); margin-top:1.2rem; padding-top:.9rem; font-size:.82rem}
 
-/* Responsive */
 @media (max-width:768px){
   .nav-links{display:none}
   .nav-mobile{display:block}
@@ -237,11 +230,19 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
 st.markdown(CSS, unsafe_allow_html=True)
 
 
-# ───────────────────────── 3. TRẠNG THÁI PHIÊN & ĐĂNG NHẬP ─────────────────────────
-def _init_auth_state() -> None:
-    if "users" not in st.session_state:
-        st.session_state.users = {
+# ───────────────────────── 3. TRẠNG THÁI PHIÊN & CƠ SỞ DỮ LIỆU ─────────────────────────
+def _init_storage() -> None:
+    if DB_AVAILABLE and db is not None:
+        try:
+            db.init_db()
+        except Exception:  # noqa: BLE001
+            pass
+
+    if "mem_users" not in st.session_state:
+        st.session_state.mem_users = {
             "demo@safeguard.ai": {
+                "id": None,
+                "email": "demo@safeguard.ai",
                 "full_name": "Người dùng Demo",
                 "password": "123",
                 "relative_name": "Người thân",
@@ -249,20 +250,257 @@ def _init_auth_state() -> None:
                 "auto_alert": True,
             }
         }
-    if "current_user" not in st.session_state:
-        st.session_state.current_user = None
+    if "current_user_email" not in st.session_state:
+        st.session_state.current_user_email = None
     if "auth_modal_open" not in st.session_state:
         st.session_state.auth_modal_open = False
-    if "alert_logs" not in st.session_state:
-        st.session_state.alert_logs = []
+    if "mem_history" not in st.session_state:
+        st.session_state.mem_history = []
+    if "mem_alerts" not in st.session_state:
+        st.session_state.mem_alerts = []
 
 
 def _get_active_user() -> tuple[str | None, dict | None]:
-    _init_auth_state()
-    email = st.session_state.current_user
-    if not email or email not in st.session_state.users:
+    _init_storage()
+    email = st.session_state.current_user_email
+    if not email:
         return None, None
-    return email, st.session_state.users[email]
+
+    if DB_AVAILABLE and db is not None:
+        try:
+            profile = db.get_user_profile(email)
+            if profile:
+                return email, profile
+        except Exception:  # noqa: BLE001
+            pass
+
+    rec = st.session_state.mem_users.get(email)
+    if not rec:
+        return None, None
+    return email, rec
+
+
+def _register_user_persisted(
+    full_name: str, email: str, password: str, rel_name: str, rel_phone: str, auto_alert: bool
+) -> tuple[bool, str]:
+    _init_storage()
+    clean_email = (email or "").strip().lower()
+    phone_clean = normalize_phone(rel_phone)
+    rel_name_clean = (rel_name or "").strip() or "Người thân"
+    full_name_clean = (full_name or "").strip() or "Người dùng mới"
+
+    if not clean_email or "@" not in clean_email:
+        return False, "Vui lòng nhập địa chỉ email hợp lệ."
+    if len(password or "") < 4:
+        return False, "Mật khẩu cần ít nhất 4 ký tự."
+    if (rel_phone or "").strip() and not is_valid_vn_phone(rel_phone):
+        return False, "Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678)."
+
+    if DB_AVAILABLE and db is not None:
+        try:
+            ok, msg = db.create_user(
+                email=clean_email,
+                password=password,
+                full_name=full_name_clean,
+                relative_name=rel_name_clean,
+                relative_phone=phone_clean,
+                auto_alert=auto_alert,
+            )
+            if ok:
+                st.session_state.current_user_email = clean_email
+            return ok, msg
+        except Exception as exc:  # noqa: BLE001
+            return False, f"Lỗi cơ sở dữ liệu: {exc}"
+
+    if clean_email in st.session_state.mem_users:
+        return False, "Email này đã được đăng ký."
+    st.session_state.mem_users[clean_email] = {
+        "id": None,
+        "email": clean_email,
+        "full_name": full_name_clean,
+        "password": password,
+        "relative_name": rel_name_clean,
+        "relative_phone": phone_clean,
+        "auto_alert": bool(auto_alert and phone_clean),
+    }
+    st.session_state.current_user_email = clean_email
+    return True, "Đăng ký tài khoản thành công!"
+
+
+def _login_user_persisted(email: str, password: str) -> tuple[bool, str]:
+    _init_storage()
+    clean_email = (email or "").strip().lower()
+
+    if DB_AVAILABLE and db is not None:
+        try:
+            ok, msg, profile = db.authenticate_user(clean_email, password or "")
+            if ok and profile:
+                st.session_state.current_user_email = profile["email"]
+            return ok, msg
+        except Exception:  # noqa: BLE001
+            pass
+
+    rec = st.session_state.mem_users.get(clean_email)
+    if rec and rec.get("password") == (password or ""):
+        st.session_state.current_user_email = clean_email
+        return True, f"Đăng nhập thành công! Xin chào {rec['full_name']}."
+    return False, "Email hoặc mật khẩu chưa đúng. (Tài khoản mẫu: demo@safeguard.ai / mật khẩu: 123)"
+
+
+def _save_relative_persisted(user: dict, rel_name: str, rel_phone: str, auto_alert: bool) -> tuple[bool, str]:
+    phone_clean = normalize_phone(rel_phone)
+    rel_name_clean = (rel_name or "").strip() or "Người thân"
+
+    if (rel_phone or "").strip() and not is_valid_vn_phone(rel_phone):
+        return False, "Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678)."
+
+    user_id = user.get("id")
+    if DB_AVAILABLE and db is not None and user_id is not None:
+        try:
+            return db.update_relative_contact(
+                user_id=int(user_id),
+                relative_name=rel_name_clean,
+                relative_phone=phone_clean,
+                auto_alert=bool(auto_alert and phone_clean),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return False, f"Không thể lưu vào SQLite: {exc}"
+
+    email = user.get("email")
+    if email and email in st.session_state.mem_users:
+        st.session_state.mem_users[email]["relative_name"] = rel_name_clean
+        st.session_state.mem_users[email]["relative_phone"] = phone_clean
+        st.session_state.mem_users[email]["auto_alert"] = bool(auto_alert and phone_clean)
+    return True, "Đã cập nhật số điện thoại người thân!"
+
+
+def _save_scan_log(code: str, text: str, diem: int, muc: str, elapsed_ms: float, alert_sent: bool) -> None:
+    _, user = _get_active_user()
+    user_id = user.get("id") if user else None
+    loai_label = "Tin nhắn" if code == "tin_nhan" else "Đường link"
+
+    if DB_AVAILABLE and db is not None:
+        try:
+            db.log_scan_result(
+                input_type=loai_label,
+                content=text,
+                risk_score=float(diem),
+                risk_level=muc,
+                verdict=LEVELS.get(muc, {}).get("headline", muc),
+                elapsed_ms=float(elapsed_ms),
+                user_id=int(user_id) if user_id is not None else None,
+                alert_sent=alert_sent,
+            )
+            return
+        except Exception:  # noqa: BLE001
+            pass
+
+    icon = LEVELS.get(muc, {}).get("icon", "ℹ️")
+    st.session_state.mem_history.insert(0, {
+        "Loại": loai_label,
+        "Nội dung": text[:50] + ("..." if len(text) > 50 else ""),
+        "Điểm rủi ro": f"{diem}/100",
+        "Mức cảnh báo": f"{icon} {muc}",
+        "Tốc độ": f"{elapsed_ms:.0f} ms",
+    })
+    st.session_state.mem_history = st.session_state.mem_history[:6]
+
+
+def _load_scan_history_rows() -> list[dict]:
+    _, user = _get_active_user()
+    user_id = user.get("id") if user else None
+
+    if DB_AVAILABLE and db is not None:
+        try:
+            rows = db.get_scan_logs(
+                user_id=int(user_id) if user_id is not None else None,
+                limit=6,
+            )
+            formatted = []
+            for r in rows:
+                muc = r.get("risk_level", "")
+                icon = LEVELS.get(muc, {}).get("icon", "ℹ️")
+                content = str(r.get("content", ""))
+                score_val = r.get("risk_score", 0)
+                try:
+                    score_str = f"{int(round(float(score_val)))}/100"
+                except (TypeError, ValueError):
+                    score_str = f"{score_val}/100"
+                formatted.append({
+                    "Loại": r.get("input_type", ""),
+                    "Nội dung": content[:50] + ("..." if len(content) > 50 else ""),
+                    "Điểm rủi ro": score_str,
+                    "Mức cảnh báo": f"{icon} {muc}",
+                    "Tốc độ": f"{float(r.get('elapsed_ms', 0.0)):.0f} ms",
+                })
+            return formatted
+        except Exception:  # noqa: BLE001
+            pass
+
+    return list(st.session_state.mem_history)[:6]
+
+
+def _clear_scan_history() -> None:
+    _, user = _get_active_user()
+    user_id = user.get("id") if user else None
+    if DB_AVAILABLE and db is not None:
+        try:
+            db.clear_scan_logs(user_id=int(user_id) if user_id is not None else None)
+        except Exception:  # noqa: BLE001
+            pass
+    st.session_state.mem_history = []
+
+
+def _record_alert_log(recipient_label: str, risk_score_label: str, alert_msg: str) -> None:
+    _, user = _get_active_user()
+    user_id = user.get("id") if user else None
+
+    if DB_AVAILABLE and db is not None:
+        try:
+            db.log_alert_event(
+                recipient_label=recipient_label,
+                risk_score_label=risk_score_label,
+                message=alert_msg,
+                user_id=int(user_id) if user_id is not None else None,
+            )
+            return
+        except Exception:  # noqa: BLE001
+            pass
+
+    if not st.session_state.mem_alerts or st.session_state.mem_alerts[0].get("Nội dung cảnh báo") != alert_msg:
+        ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+        st.session_state.mem_alerts.insert(0, {
+            "Thời gian": ts,
+            "Người nhận": recipient_label,
+            "Điểm rủi ro": risk_score_label,
+            "Nội dung cảnh báo": alert_msg,
+        })
+        st.session_state.mem_alerts = st.session_state.mem_alerts[:10]
+
+
+def _load_alert_rows() -> list[dict]:
+    _, user = _get_active_user()
+    user_id = user.get("id") if user else None
+    if DB_AVAILABLE and db is not None:
+        try:
+            return db.get_alert_logs(
+                user_id=int(user_id) if user_id is not None else None,
+                limit=10,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    return list(st.session_state.mem_alerts)[:10]
+
+
+def _clear_alert_logs() -> None:
+    _, user = _get_active_user()
+    user_id = user.get("id") if user else None
+    if DB_AVAILABLE and db is not None:
+        try:
+            db.clear_alert_logs(user_id=int(user_id) if user_id is not None else None)
+        except Exception:  # noqa: BLE001
+            pass
+    st.session_state.mem_alerts = []
 
 
 def _load_sample() -> None:
@@ -278,17 +516,7 @@ def _reset_form() -> None:
     st.session_state.latest_result = None
 
 
-def _clear_history() -> None:
-    st.session_state.history = []
-
-
-def _clear_alerts() -> None:
-    st.session_state.alert_logs = []
-
-
-_init_auth_state()
-if "history" not in st.session_state:
-    st.session_state.history = []
+_init_storage()
 if "latest_result" not in st.session_state:
     st.session_state.latest_result = None
 if "sample_key" not in st.session_state:
@@ -301,9 +529,7 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
     email, user = _get_active_user()
 
     if email is None or user is None:
-        tab_login, tab_register = st.tabs(
-            ["🔑 Đăng nhập", "📝 Đăng ký tài khoản"],
-        )
+        tab_login, tab_register = st.tabs(["🔑 Đăng nhập", "📝 Đăng ký tài khoản"])
 
         with tab_login:
             with st.form(f"form_login_{key_prefix}", clear_on_submit=False):
@@ -315,15 +541,13 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
                 )
                 submitted_login = st.form_submit_button("Đăng nhập", type="primary", **STRETCH)
             if submitted_login:
-                key = (login_email or "").strip().lower()
-                rec = st.session_state.users.get(key)
-                if rec and rec["password"] == login_pw:
-                    st.session_state.current_user = key
+                ok, msg = _login_user_persisted(login_email, login_pw)
+                if ok:
                     st.session_state.auth_modal_open = False
-                    st.success(f"Đăng nhập thành công! Xin chào {rec['full_name']}.")
+                    st.success(msg)
                     st.rerun()
                 else:
-                    st.error("Email hoặc mật khẩu chưa đúng. (Tài khoản mẫu: demo@safeguard.ai / mật khẩu: 123)")
+                    st.error(msg)
 
         with tab_register:
             with st.form(f"form_register_{key_prefix}", clear_on_submit=False):
@@ -347,28 +571,20 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
                 submitted_reg = st.form_submit_button("Đăng ký & Lưu SĐT người thân", type="primary", **STRETCH)
 
             if submitted_reg:
-                key = (reg_email or "").strip().lower()
-                phone_clean = normalize_phone(reg_rel_phone)
-                if not key or "@" not in key:
-                    st.error("Vui lòng nhập địa chỉ email hợp lệ.")
-                elif len(reg_pw or "") < 4:
-                    st.error("Mật khẩu cần ít nhất 4 ký tự.")
-                elif key in st.session_state.users:
-                    st.error("Email này đã được đăng ký.")
-                elif reg_rel_phone.strip() and not is_valid_vn_phone(reg_rel_phone):
-                    st.error("Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678).")
-                else:
-                    st.session_state.users[key] = {
-                        "full_name": (reg_name or "").strip() or "Người dùng mới",
-                        "password": reg_pw,
-                        "relative_name": (reg_rel_name or "").strip() or "Người thân",
-                        "relative_phone": phone_clean,
-                        "auto_alert": bool(phone_clean),
-                    }
-                    st.session_state.current_user = key
+                ok, msg = _register_user_persisted(
+                    full_name=reg_name,
+                    email=reg_email,
+                    password=reg_pw,
+                    rel_name=reg_rel_name,
+                    rel_phone=reg_rel_phone,
+                    auto_alert=True,
+                )
+                if ok:
                     st.session_state.auth_modal_open = False
-                    st.success("Đăng ký tài khoản và lưu số điện thoại người thân thành công!")
+                    st.success(msg)
                     st.rerun()
+                else:
+                    st.error(msg)
     else:
         st.success(f"Đang đăng nhập: **{user['full_name']}** (`{email}`)")
         with st.form(f"form_relative_phone_{key_prefix}"):
@@ -389,18 +605,15 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
             saved = st.form_submit_button("💾 Lưu số điện thoại người thân", type="primary", **STRETCH)
 
         if saved:
-            phone_clean = normalize_phone(rel_phone)
-            if rel_phone.strip() and not is_valid_vn_phone(rel_phone):
-                st.error("Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678).")
-            else:
-                user["relative_name"] = (rel_name or "").strip() or "Người thân"
-                user["relative_phone"] = phone_clean
-                user["auto_alert"] = auto_alert
-                st.success("Đã cập nhật số điện thoại người thân!")
+            ok, msg = _save_relative_persisted(user, rel_name, rel_phone, auto_alert)
+            if ok:
+                st.success(msg)
                 st.rerun()
+            else:
+                st.error(msg)
 
         if st.button("🚪 Đăng xuất", key=f"logout_btn_{key_prefix}", **STRETCH):
-            st.session_state.current_user = None
+            st.session_state.current_user_email = None
             st.rerun()
 
 
@@ -434,7 +647,6 @@ def _render_account_bar() -> None:
             _render_auth_forms(key_prefix="main")
 
 
-# Sidebar hỗ trợ mở nhanh đăng nhập / đăng ký & SĐT người thân
 with st.sidebar:
     st.markdown("### 🛡️ Tài khoản & Người thân")
     _render_auth_forms(key_prefix="sidebar")
@@ -447,25 +659,48 @@ def run_analysis(text: str, code: str) -> None:
             t0 = time.perf_counter()
             res = predict(text, code)
             elapsed_ms = (time.perf_counter() - t0) * 1000
-        except Exception as exc:  # noqa: BLE001 – hiển thị thân thiện cho người dùng
+        except Exception as exc:  # noqa: BLE001
             st.session_state.latest_result = None
             st.error("Không thể hoàn tất phân tích lúc này. Vui lòng thử lại sau ít phút.")
             st.caption(f"Chi tiết kỹ thuật: {exc}")
             return
 
-    st.session_state.latest_result = {"data": res, "elapsed_ms": elapsed_ms, "loai": code, "preview": text}
+    try:
+        diem = max(0, min(100, int(round(float(res.get("diem_rui_ro", 0))))))
+    except (TypeError, ValueError):
+        diem = 0
+    muc = res.get("muc_canh_bao", "Nghi ngờ")
 
-    diem = res.get("diem_rui_ro", 0)
-    muc = res.get("muc_canh_bao", "")
-    icon = LEVELS.get(muc, {}).get("icon", "ℹ️")
-    st.session_state.history.insert(0, {
-        "Loại": "Tin nhắn" if code == "tin_nhan" else "Đường link",
-        "Nội dung": text[:50] + ("..." if len(text) > 50 else ""),
-        "Điểm rủi ro": f"{diem}/100",
-        "Mức cảnh báo": f"{icon} {muc}",
-        "Tốc độ": f"{elapsed_ms:.0f} ms",
-    })
-    st.session_state.history = st.session_state.history[:6]
+    email, user = _get_active_user()
+    rel_phone = (user or {}).get("relative_phone", "")
+    rel_name = (user or {}).get("relative_name", "Người thân")
+    has_auto_alert = bool(email and user and user.get("auto_alert") and rel_phone)
+    alert_sent = muc == "Nguy hiểm" and has_auto_alert
+
+    if alert_sent:
+        ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
+        alert_msg = f"[SafeGuard AI] Cảnh báo NGUY HIỂM ({diem}/100) cho tài khoản {email} lúc {ts}."
+        _record_alert_log(
+            recipient_label=f"{rel_name} ({rel_phone})",
+            risk_score_label=f"{diem}/100",
+            alert_msg=alert_msg,
+        )
+
+    _save_scan_log(
+        code=code,
+        text=text,
+        diem=diem,
+        muc=muc,
+        elapsed_ms=elapsed_ms,
+        alert_sent=alert_sent,
+    )
+
+    st.session_state.latest_result = {
+        "data": res,
+        "elapsed_ms": elapsed_ms,
+        "loai": code,
+        "preview": text,
+    }
 
 
 def render_result(latest: dict) -> None:
@@ -482,7 +717,6 @@ def render_result(latest: dict) -> None:
         reasons = [reasons]
     advice = res.get("khuyen_nghi", "")
 
-    # Đồng hồ điểm + mức cảnh báo
     st.markdown(h(f"""
         <div class="result-top">
           <div class="gauge" role="img" aria-label="Điểm rủi ro {diem} trên 100"
@@ -495,7 +729,6 @@ def render_result(latest: dict) -> None:
           </div>
         </div>"""), unsafe_allow_html=True)
 
-    # Dấu hiệu phát hiện
     st.markdown('<div class="sub-title">🔎 Dấu hiệu & lý do hệ thống phát hiện</div>', unsafe_allow_html=True)
     if reasons:
         st.markdown("".join(
@@ -504,7 +737,6 @@ def render_result(latest: dict) -> None:
     else:
         st.caption("Không có dấu hiệu cụ thể nào được ghi nhận.")
 
-    # Link xuất hiện trong nội dung (đã vô hiệu hóa để không bấm nhầm)
     preview = latest["preview"]
     urls = [preview] if latest["loai"] == "link" else URL_RE.findall(preview)
     if urls:
@@ -512,26 +744,14 @@ def render_result(latest: dict) -> None:
         st.markdown("".join(f'<div class="url-item"><code>{esc(defang(u.strip()))}</code></div>' for u in urls[:5]),
                     unsafe_allow_html=True)
 
-    # Khuyến nghị
     st.markdown('<div class="sub-title">💡 Khuyến nghị hành động an toàn</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="advice-card">{esc(advice)}</div>', unsafe_allow_html=True)
 
-    # Trạng thái cảnh báo tự động cho người thân khi ở mức Nguy hiểm
     if muc == "Nguy hiểm":
         email, user = _get_active_user()
         rel_phone = (user or {}).get("relative_phone", "")
         rel_name = (user or {}).get("relative_name", "Người thân")
         if email and user and user.get("auto_alert") and rel_phone:
-            ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
-            alert_msg = f"[SafeGuard AI] Cảnh báo NGUY HIỂM ({diem}/100) cho tài khoản {email} lúc {ts}."
-            if not st.session_state.alert_logs or st.session_state.alert_logs[0].get("Nội dung cảnh báo") != alert_msg:
-                st.session_state.alert_logs.insert(0, {
-                    "Thời gian": ts,
-                    "Người nhận": f"{rel_name} ({rel_phone})",
-                    "Điểm rủi ro": f"{diem}/100",
-                    "Nội dung cảnh báo": alert_msg,
-                })
-                st.session_state.alert_logs = st.session_state.alert_logs[:10]
             st.error(
                 f"🚨 **Đã kích hoạt cảnh báo tự động** tới **{rel_name}** qua SĐT **{rel_phone}** "
                 f"(mức cảnh báo: NGUY HIỂM – {diem}/100)."
@@ -655,20 +875,23 @@ with col_right:
         else:
             render_result(latest)
 
-# Nhật ký phiên
-if st.session_state.history:
+# Nhật ký kiểm tra (lưu trong SQLite)
+history_rows = _load_scan_history_rows()
+if history_rows:
     with st.container(border=True):
         hc1, hc2 = st.columns([4, 1])
-        hc1.markdown('<div class="step-label">🕒 Nhật ký kiểm tra trong phiên làm việc</div>', unsafe_allow_html=True)
-        hc2.button("🧹 Xóa lịch sử", on_click=_clear_history, key="clear_history_btn", **STRETCH)
-        st.dataframe(st.session_state.history, hide_index=True, **STRETCH)
+        hc1.markdown('<div class="step-label">🕒 Nhật ký kiểm tra đã lưu</div>', unsafe_allow_html=True)
+        hc2.button("🧹 Xóa lịch sử", on_click=_clear_scan_history, key="clear_history_btn", **STRETCH)
+        st.dataframe(history_rows, hide_index=True, **STRETCH)
 
-if st.session_state.alert_logs:
+# Nhật ký cảnh báo người thân (lưu trong SQLite)
+alert_rows = _load_alert_rows()
+if alert_rows:
     with st.container(border=True):
         ac1, ac2 = st.columns([4, 1])
         ac1.markdown('<div class="step-label">🚨 Nhật ký cảnh báo tự động tới người thân</div>', unsafe_allow_html=True)
-        ac2.button("🧹 Xóa cảnh báo", on_click=_clear_alerts, key="clear_alerts_btn", **STRETCH)
-        st.dataframe(st.session_state.alert_logs, hide_index=True, **STRETCH)
+        ac2.button("🧹 Xóa cảnh báo", on_click=_clear_alert_logs, key="clear_alerts_btn", **STRETCH)
+        st.dataframe(alert_rows, hide_index=True, **STRETCH)
 
 # ───────────────────────── 7. CÁCH HOẠT ĐỘNG & AN TOÀN ─────────────────────────
 st.markdown(h("""
