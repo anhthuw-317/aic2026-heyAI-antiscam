@@ -903,41 +903,35 @@ st.markdown(h("""
       <div class="feature"><div class="step-no">1</div><h3>Tiếp nhận & làm sạch</h3>
         <p>Nhận tin nhắn hoặc đường link, chuẩn hóa văn bản và vô hiệu hóa liên kết khi hiển thị.</p></div>
       <div class="feature"><div class="step-no">2</div><h3>Chấm điểm & giải thích</h3>
-        <p>Tổng hợp tín hiệu bất thường thành thang điểm 0–100 kèm các lý do cụ thể dễ hiểu.</p></div>
+        <p>Ước lượng xác suất rủi ro trên thang 0–100 qua mô hình học máy và liệt kê lý do kèm khuyến nghị.</p></div>
       <div class="feature"><div class="step-no">3</div><h3>Khuyến nghị & cảnh báo</h3>
         <p>Đề xuất bước xử lý an toàn và kích hoạt cảnh báo người thân khi phát hiện rủi ro cao.</p></div>
     </div>
 """), unsafe_allow_html=True)
 
-with st.expander("📚 Nguồn dữ liệu dự báo lừa đảo & Cơ sở lý thuyết chấm điểm (0–100)", expanded=False):
-    st.markdown("#### 1. Nguồn cập nhật thông tin & dự báo lừa đảo")
+with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở lý thuyết chấm điểm (0–100)", expanded=False):
+    st.markdown("#### 1. Nguồn dữ liệu mô hình & cơ chế cập nhật thông tin lừa đảo")
     st.markdown("""
-    * **Kênh cảnh báo chính thống tại Việt Nam:** Tổng hợp kịch bản và thủ đoạn mới từ khuyến cáo của **Cục An toàn thông tin (AIS)**, **Bộ Công an (cảnh báo tội phạm công nghệ cao)** và thông báo bảo mật của các ngân hàng thương mại.
-    * **Dữ liệu huấn luyện & kiểm thử (MVP):** Kết hợp tập dữ liệu tin nhắn/URL lừa đảo công khai đã ẩn danh hóa với các mẫu kịch bản giả lập thực tế do nhóm **HEY AI** xây dựng.
-    * **Chu kỳ cập nhật:** Bộ từ khóa/dấu hiệu rủi ro và mô hình phân loại được rà soát, cập nhật định kỳ khi xuất hiện biến thể lừa đảo mới.
-    * **Lần cập nhật gần nhất:** Tháng 12/2026 *(phiên bản MVP – AIC 2026)*.
+    * **Kiến trúc mô hình đã huấn luyện (`AIC 2026/model.py`):** Hệ thống sử dụng hai mô hình phân loại riêng biệt đã lưu dưới dạng artifact (`.pkl`):
+      * **Nhánh tin nhắn (`tin_nhan`):** Vector hóa văn bản đầu vào qua `sms_vectorizer.pkl` và phân loại bằng `sms_model.pkl` (`spam` / `ham`).
+      * **Nhánh đường link (`link`):** Trích xuất đặc trưng URL qua `extract_url_features` cùng danh sách đuôi tên miền đáng ngờ `url_suspicious_tlds.pkl`, phân loại bằng `url_model.pkl` (`phishing` / `benign`).
+    * **Tình trạng cập nhật dữ liệu & cảnh báo lừa đảo (MVP):** Ở phiên bản hiện tại, các mô hình và danh sách TLD hoạt động dựa trên bộ dữ liệu huấn luyện tĩnh đã đóng gói trong thư mục `models/` (kèm các kịch bản kiểm thử ở `sample_data.py`), **chưa kết nối nguồn cảnh báo lừa đảo tự động theo thời gian thực** từ bên ngoài (như cơ quan chức năng hay ngân hàng). Khi xuất hiện hình thức lừa đảo mới, nhóm cập nhật bằng cách bổ sung dữ liệu, huấn luyện lại mô hình/TLD và thay thế file `.pkl`.
     """)
 
     st.divider()
-    st.markdown("#### 2. Cơ sở lý thuyết & phương pháp đánh giá điểm rủi ro")
+    st.markdown("#### 2. Cơ sở lý thuyết đánh giá điểm rủi ro (0–100)")
     st.markdown(r"""
-    Điểm rủi ro **0–100** được tổng hợp theo công thức chuẩn hóa trên thang điểm 0–100:
+    Thay vì chỉ trả về nhãn nhị phân cứng nhắc, SafeGuard AI quy đổi **xác suất dự đoán lớp rủi ro** từ mô hình xác suất (`predict_proba`) thành **điểm rủi ro 0–100** để người dùng dễ đánh giá mức độ nguy hiểm:
 
-    $$\text{Điểm rủi ro} = \text{clip}_{[0,100]}\!\left(\sum_{i} w_i \cdot s_i\right)$$
+    * **Với tin nhắn (`tin_nhan`):**
+      $$\text{Điểm rủi ro} = \text{round}\!\left(P(\text{spam} \mid X_{\text{text}}) \times 100\right)$$
+    * **Với đường link (`link`):**
+      $$\text{Điểm rủi ro} = \text{round}\!\left(P(\text{phishing} \mid X_{\text{url}}) \times 100\right)$$
 
-    trong đó $s_i$ là mức độ xuất hiện của từng nhóm tín hiệu rủi ro và $w_i$ là trọng số đóng góp của nhóm đó:
-
-    | Nhóm tiêu chí | Cơ sở nhận diện | Ví dụ điển hình |
-    | :--- | :--- | :--- |
-    | **Thao túng tâm lý (Social Engineering)** | Tạo áp lực khẩn cấp, đe dọa hoặc hứa hẹn phần thưởng bất thường | "Tài khoản sẽ bị khóa sau 2 giờ", "Trúng thưởng 50 triệu" |
-    | **Thu thập thông tin nhạy cảm** | Yêu cầu người dùng tiết lộ dữ liệu xác thực ngân hàng | Mã OTP, mật khẩu, mã PIN, CCCD, số thẻ |
-    | **Bất thường cấu trúc URL** | Tên miền giả mạo (typosquatting), đuôi tên miền rủi ro cao, link rút gọn | `dangnhap-bank.xyz`, `bit.ly/...`, sai chính tả thương hiệu |
-    | **Phân loại ngữ cảnh (ML Model)** | Điểm xác suất từ mô hình học máy trong `predictor.py` | Tổ hợp từ khóa và cấu trúc câu đặc trưng của lừa đảo |
-
-    **Ngưỡng phân loại cảnh báo:**
-    * **✅ An toàn (0–39 điểm):** Chưa phát hiện dấu hiệu rủi ro rõ rệt.
-    * **⚠️ Nghi ngờ (40–69 điểm):** Có yếu tố bất thường — cần tự xác minh qua hotline/ứng dụng chính thức của ngân hàng.
-    * **🚨 Nguy hiểm (70–100 điểm):** Rủi ro lừa đảo cao — tuyệt đối không bấm link, không cung cấp thông tin và kích hoạt cảnh báo người thân.
+    **Ngưỡng quy đổi mức cảnh báo (`get_risk_level`):**
+    * **✅ An toàn (`< 40` điểm):** Xác suất thuộc nhóm `spam` hoặc `phishing` ở mức thấp; vẫn khuyến nghị kiểm tra kỹ người gửi/tên miền trước khi giao dịch.
+    * **⚠️ Nghi ngờ (`40` đến `< 70` điểm):** Có tín hiệu rủi ro trung bình — cần xác minh lại qua kênh chính thức của ngân hàng.
+    * **🚨 Nguy hiểm (`>= 70` điểm):** Xác suất `spam` hoặc `phishing` cao — cảnh báo người dùng không truy cập/cung cấp thông tin và kích hoạt cảnh báo tới người thân (nếu đã bật).
     """)
 
 st.markdown(h("""
