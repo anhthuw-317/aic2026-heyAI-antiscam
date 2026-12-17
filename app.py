@@ -907,7 +907,40 @@ st.markdown(h("""
       <div class="feature"><div class="step-no">3</div><h3>Khuyến nghị & cảnh báo</h3>
         <p>Đề xuất bước xử lý an toàn và kích hoạt cảnh báo người thân khi phát hiện rủi ro cao.</p></div>
     </div>
+"""), unsafe_allow_html=True)
 
+with st.expander("📚 Nguồn dữ liệu dự báo lừa đảo & Cơ sở lý thuyết chấm điểm (0–100)", expanded=False):
+    st.markdown("#### 1. Nguồn cập nhật thông tin & dự báo lừa đảo")
+    st.markdown("""
+    * **Kênh cảnh báo chính thống tại Việt Nam:** Tổng hợp kịch bản và thủ đoạn mới từ khuyến cáo của **Cục An toàn thông tin (AIS)**, **Bộ Công an (cảnh báo tội phạm công nghệ cao)** và thông báo bảo mật của các ngân hàng thương mại.
+    * **Dữ liệu huấn luyện & kiểm thử (MVP):** Kết hợp tập dữ liệu tin nhắn/URL lừa đảo công khai đã ẩn danh hóa với các mẫu kịch bản giả lập thực tế do nhóm **HEY AI** xây dựng.
+    * **Chu kỳ cập nhật:** Bộ từ khóa/dấu hiệu rủi ro và mô hình phân loại được rà soát, cập nhật định kỳ khi xuất hiện biến thể lừa đảo mới.
+    * **Lần cập nhật gần nhất:** Tháng 12/2026 *(phiên bản MVP – AIC 2026)*.
+    """)
+
+    st.divider()
+    st.markdown("#### 2. Cơ sở lý thuyết & phương pháp đánh giá điểm rủi ro")
+    st.markdown(r"""
+    Điểm rủi ro **0–100** được tổng hợp theo công thức chuẩn hóa trên thang điểm 0–100:
+
+    $$\text{Điểm rủi ro} = \text{clip}_{[0,100]}\!\left(\sum_{i} w_i \cdot s_i\right)$$
+
+    trong đó $s_i$ là mức độ xuất hiện của từng nhóm tín hiệu rủi ro và $w_i$ là trọng số đóng góp của nhóm đó:
+
+    | Nhóm tiêu chí | Cơ sở nhận diện | Ví dụ điển hình |
+    | :--- | :--- | :--- |
+    | **Thao túng tâm lý (Social Engineering)** | Tạo áp lực khẩn cấp, đe dọa hoặc hứa hẹn phần thưởng bất thường | "Tài khoản sẽ bị khóa sau 2 giờ", "Trúng thưởng 50 triệu" |
+    | **Thu thập thông tin nhạy cảm** | Yêu cầu người dùng tiết lộ dữ liệu xác thực ngân hàng | Mã OTP, mật khẩu, mã PIN, CCCD, số thẻ |
+    | **Bất thường cấu trúc URL** | Tên miền giả mạo (typosquatting), đuôi tên miền rủi ro cao, link rút gọn | `dangnhap-bank.xyz`, `bit.ly/...`, sai chính tả thương hiệu |
+    | **Phân loại ngữ cảnh (ML Model)** | Điểm xác suất từ mô hình học máy trong `predictor.py` | Tổ hợp từ khóa và cấu trúc câu đặc trưng của lừa đảo |
+
+    **Ngưỡng phân loại cảnh báo:**
+    * **✅ An toàn (0–39 điểm):** Chưa phát hiện dấu hiệu rủi ro rõ rệt.
+    * **⚠️ Nghi ngờ (40–69 điểm):** Có yếu tố bất thường — cần tự xác minh qua hotline/ứng dụng chính thức của ngân hàng.
+    * **🚨 Nguy hiểm (70–100 điểm):** Rủi ro lừa đảo cao — tuyệt đối không bấm link, không cung cấp thông tin và kích hoạt cảnh báo người thân.
+    """)
+
+st.markdown(h("""
     <div class="section-head" id="an-toan">
       <h2>Nguyên tắc an toàn dữ liệu</h2>
       <p>Lưu ý quan trọng khi kiểm tra nội dung nghi ngờ trên hệ thống.</p>
