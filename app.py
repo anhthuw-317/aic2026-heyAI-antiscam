@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from datetime import datetime
 import html
+import io
 import re
 import time
 
 import streamlit as st
+import streamlit.components.v1 as components
 from predictor import USE_REAL_MODEL, predict
 from sample_data import SAMPLE_CASES
 
@@ -33,13 +35,33 @@ st.set_page_config(
 )
 
 TEAM = "HEY AI – AIC 2026"
-CONTACT = "leanhthu31706@gmail.com"
+CONTACT = "heyai@gmail.com"
 MAX_CHARS = 2000
 
-TYPE_MESSAGE = "💬 Tin nhắn (SMS / Zalo / Email)"
-TYPE_LINK = "🔗 Đường link (URL / Website)"
-TYPE_TO_CODE = {TYPE_MESSAGE: "tin_nhan", TYPE_LINK: "link"}
+TYPE_MESSAGE = "💬 Tin nhắn (SMS / Zalo)"
+TYPE_LINK = "🔗 Đường link (URL)"
+TYPE_EMAIL = "✉️ Email"
+TYPE_IMAGE = "🖼️ Hình ảnh (OCR)"
+TYPE_AUDIO = "🎙️ Bản ghi âm cuộc gọi"
+
+ALL_INPUT_TYPES = [TYPE_MESSAGE, TYPE_LINK, TYPE_EMAIL, TYPE_IMAGE, TYPE_AUDIO]
+
+TYPE_TO_CODE = {
+    TYPE_MESSAGE: "tin_nhan",
+    TYPE_LINK: "link",
+    TYPE_EMAIL: "email",
+    TYPE_IMAGE: "hinh_anh",
+    TYPE_AUDIO: "ghi_am",
+}
 CODE_TO_TYPE = {v: k for k, v in TYPE_TO_CODE.items()}
+
+TYPE_LABELS_VI = {
+    "tin_nhan": "Tin nhắn",
+    "link": "Đường link",
+    "email": "Email",
+    "hinh_anh": "Hình ảnh (OCR)",
+    "ghi_am": "Bản ghi âm cuộc gọi",
+}
 
 LEVELS = {
     "Nguy hiểm": dict(cls="danger", icon="🚨", color="#DC2626", headline="NGUY HIỂM",
@@ -87,6 +109,146 @@ def normalize_phone(phone: str) -> str:
 def is_valid_vn_phone(phone: str) -> bool:
     norm = normalize_phone(phone)
     return bool(re.fullmatch(r"0\d{9}", norm))
+
+
+# ───────────────────────── HELPER ĐA PHƯƠNG THỨC (OCR / STT / MIC) ─────────────────────────
+def extract_text_from_image(uploaded_file) -> tuple[bool, str]:
+    try:
+        from PIL import Image
+        import pytesseract
+    except Exception:
+        return False, "Thiếu `pillow` hoặc `pytesseract`. Cài bằng: `pip install pillow pytesseract` và cài Tesseract OCR."
+
+    try:
+        img = Image.open(io.BytesIO(uploaded_file.getvalue()))
+        text = pytesseract.image_to_string(img, lang="vie+eng").strip()
+        if not text:
+            text = pytesseract.image_to_string(img, lang="eng").strip()
+        if not text:
+            return False, "Không nhận diện được chữ rõ ràng trong ảnh. Hãy thử ảnh nét hơn hoặc nhập thủ công."
+        return True, text
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Lỗi khi đọc chữ từ ảnh (OCR): {exc}"
+
+
+def transcribe_audio_file(uploaded_file) -> tuple[bool, str]:
+    try:
+        import speech_recognition as sr
+    except Exception:
+        return False, "Thiếu `SpeechRecognition`. Cài bằng: `pip install SpeechRecognition`."
+
+    raw_bytes = uploaded_file.getvalue()
+    file_name = (uploaded_file.name or "").lower()
+    recognizer = sr.Recognizer()
+
+    try:
+        if file_name.endswith(".wav"):
+            with sr.AudioFile(io.BytesIO(raw_bytes)) as source:
+                audio_data = recognizer.record(source)
+        else:
+            try:
+                from pydub import AudioSegment
+            except Exception:
+                return False, "File `.mp3`/`.m4a`/`.ogg` cần `pydub` + `ffmpeg`, hoặc hãy tải lên file `.wav`."
+            seg = AudioSegment.from_file(io.BytesIO(raw_bytes))
+            wav_buf = io.BytesIO()
+            seg.export(wav_buf, format="wav")
+            wav_buf.seek(0)
+            with sr.AudioFile(wav_buf) as source:
+                audio_data = recognizer.record(source)
+
+        transcript = recognizer.recognize_google(audio_data, language="vi-VN").strip()
+        if not transcript:
+            return False, "Không nhận diện được lời nói từ bản ghi âm."
+        return True, transcript
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Không thể chuyển giọng nói thành văn bản: {exc}"
+
+
+def render_live_mic_widget() -> None:
+    """Ghi âm giọng nói trực tiếp bằng Web Speech API trên trình duyệt (tiếng Việt)."""
+    components.html(
+        """
+        <div style="font-family: Inter, sans-serif; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:12px; padding:10px 12px;">
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button id="micStartBtn" type="button" onclick="startDictation()"
+              style="background:#0B3A6F; color:#fff; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
+              🎤 Bắt đầu nói (Mic)
+            </button>
+            <button id="micStopBtn" type="button" onclick="stopDictation()" disabled
+              style="background:#E2E8F0; color:#0F172A; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
+              ⏹ Dừng
+            </button>
+            <button id="micCopyBtn" type="button" onclick="copyTranscript()"
+              style="background:#FFFFFF; color:#0B3A6F; border:1px solid #0B3A6F; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
+              📋 Copy nội dung
+            </button>
+            <span id="micStatus" style="font-size:12px; color:#475569;">Hỗ trợ Chrome/Edge (vi-VN)</span>
+          </div>
+          <textarea id="micTranscript" rows="2" placeholder="Lời nói từ mic sẽ hiện tại đây, bấm Copy rồi dán (Ctrl+V) vào ô bên dưới..."
+            style="width:100%; margin-top:8px; border-radius:8px; border:1px solid #CBD5E1; padding:8px; font-size:13px; box-sizing:border-box;"></textarea>
+        </div>
+        <script>
+          const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+          let recog = null;
+
+          function startDictation() {
+            const statusEl = document.getElementById("micStatus");
+            if (!SpeechRecognition) {
+              statusEl.innerText = "Trình duyệt chưa hỗ trợ Web Speech API. Hãy dùng file ghi âm bên dưới.";
+              return;
+            }
+            recog = new SpeechRecognition();
+            recog.lang = "vi-VN";
+            recog.interimResults = true;
+            recog.continuous = true;
+
+            const area = document.getElementById("micTranscript");
+            const baseText = area.value ? area.value + " " : "";
+
+            recog.onresult = (event) => {
+              let finalChunk = "";
+              let interimChunk = "";
+              for (let i = event.resultIndex; i < event.results.length; i++) {
+                const txt = event.results[i][0].transcript;
+                if (event.results[i].isFinal) finalChunk += txt + " ";
+                else interimChunk += txt;
+              }
+              area.value = (baseText + finalChunk + interimChunk).trim();
+            };
+
+            recog.onerror = (e) => {
+              statusEl.innerText = "Lỗi mic: " + e.error;
+              document.getElementById("micStartBtn").disabled = false;
+              document.getElementById("micStopBtn").disabled = true;
+            };
+
+            recog.onend = () => {
+              document.getElementById("micStartBtn").disabled = false;
+              document.getElementById("micStopBtn").disabled = true;
+              statusEl.innerText = "Đã dừng ghi âm.";
+            };
+
+            recog.start();
+            statusEl.innerText = "Đang nghe tiếng Việt...";
+            document.getElementById("micStartBtn").disabled = true;
+            document.getElementById("micStopBtn").disabled = false;
+          }
+
+          function stopDictation() {
+            if (recog) recog.stop();
+          }
+
+          function copyTranscript() {
+            const area = document.getElementById("micTranscript");
+            area.select();
+            document.execCommand("copy");
+            document.getElementById("micStatus").innerText = "Đã copy! Hãy dán (Ctrl+V) vào ô nội dung bên dưới.";
+          }
+        </script>
+        """,
+        height=125,
+    )
 
 
 # ───────────────────────── 2. GIAO DIỆN (CSS) ─────────────────────────
@@ -377,7 +539,7 @@ def _save_relative_persisted(user: dict, rel_name: str, rel_phone: str, auto_ale
 def _save_scan_log(code: str, text: str, diem: int, muc: str, elapsed_ms: float, alert_sent: bool) -> None:
     _, user = _get_active_user()
     user_id = user.get("id") if user else None
-    loai_label = "Tin nhắn" if code == "tin_nhan" else "Đường link"
+    loai_label = TYPE_LABELS_VI.get(code, code)
 
     if DB_AVAILABLE and db is not None:
         try:
@@ -513,6 +675,8 @@ def _load_sample() -> None:
 
 def _reset_form() -> None:
     st.session_state.input_text = ""
+    st.session_state.email_sender = ""
+    st.session_state.email_subject = ""
     st.session_state.latest_result = None
 
 
@@ -762,7 +926,7 @@ def render_result(latest: dict) -> None:
                 "để nhận cảnh báo tự động. Hãy bấm **Đăng nhập / Đăng ký** ở phía trên để cấu hình."
             )
 
-    kind = "Tin nhắn" if latest["loai"] == "tin_nhan" else "Đường link"
+    kind = TYPE_LABELS_VI.get(latest["loai"], latest["loai"])
     st.markdown(f'<div class="meta">⏱️ Phản hồi: {latest["elapsed_ms"]:.1f} ms · Loại dữ liệu: {kind}</div>',
                 unsafe_allow_html=True)
 
@@ -790,14 +954,14 @@ st.markdown(h("""
     </div></header>
     <section class="hero">
       <div class="hero-badge">AIC 2026 • HEY AI</div>
-      <h1>Trợ lý AI nhận diện tin nhắn & đường link lừa đảo</h1>
-      <p>Chấm điểm rủi ro 0–100, chỉ ra dấu hiệu bất thường và đưa ra khuyến nghị hành động rõ ràng
-         cho khách hàng ngân hàng.</p>
+      <h1>Trợ lý AI nhận diện tin nhắn, email, ảnh, ghi âm & đường link lừa đảo</h1>
+      <p>Chấm điểm rủi ro 0–100, hỗ trợ nhập bằng mic/OCR/tệp ghi âm, chỉ ra dấu hiệu bất thường và đưa ra
+         khuyến nghị hành động rõ ràng cho khách hàng ngân hàng.</p>
       <div class="hero-actions">
         <a class="cta" href="#cong-cu" target="_self">🔍 Bắt đầu kiểm tra</a>
         <a class="btn-ghost" href="#cach-hoat-dong" target="_self">Xem cách hoạt động</a>
       </div>
-      <div class="chips"><span class="chip">Thang điểm 0–100</span><span class="chip">Giải thích từng dấu hiệu</span>
+      <div class="chips"><span class="chip">Thang điểm 0–100</span><span class="chip">Mic • OCR • Ghi âm</span>
         <span class="chip">Khuyến nghị hành động</span></div>
     </section>
 """), unsafe_allow_html=True)
@@ -808,8 +972,8 @@ st.markdown(h("""
     <div class="grid3">
       <div class="feature"><div class="feature-icon">📊</div><h3>Điểm rủi ro trực quan</h3>
         <p>Đồng hồ điểm và mức cảnh báo màu sắc giúp nắm tình hình chỉ trong một cái nhìn.</p></div>
-      <div class="feature"><div class="feature-icon">🔎</div><h3>Giải thích rõ ràng</h3>
-        <p>Liệt kê từng dấu hiệu khiến nội dung bị nghi ngờ, không chỉ đưa ra kết luận.</p></div>
+      <div class="feature"><div class="feature-icon">🎙️</div><h3>Đa phương thức đầu vào</h3>
+        <p>Kiểm tra SMS, URL, Email, ảnh chụp màn hình (OCR), tệp ghi âm cuộc gọi và ghi âm mic trực tiếp.</p></div>
       <div class="feature"><div class="feature-icon">🧭</div><h3>Biết phải làm gì tiếp</h3>
         <p>Khuyến nghị hành động an toàn, đối chiếu với kênh ngân hàng chính thống.</p></div>
     </div>
@@ -819,7 +983,7 @@ st.markdown(h("""
 st.markdown(h("""
     <div class="section-head" id="cong-cu">
       <h2>Kiểm tra nội dung đáng ngờ</h2>
-      <p>Chọn kịch bản mẫu hoặc dán nội dung của bạn, sau đó bấm phân tích.</p>
+      <p>Chọn kịch bản mẫu, ghi âm/tải tệp hoặc dán nội dung của bạn, sau đó bấm phân tích.</p>
     </div>
 """), unsafe_allow_html=True)
 
@@ -834,17 +998,85 @@ with col_left:
         if mo_ta:
             st.caption(f"💡 {mo_ta}")
 
-        st.markdown('<div class="step-label">② Chọn loại và nhập nội dung</div>', unsafe_allow_html=True)
-        loai_hien_thi = st.radio("Loại dữ liệu đầu vào", options=[TYPE_MESSAGE, TYPE_LINK],
-                                 key="input_type", horizontal=True, label_visibility="collapsed")
+        st.markdown('<div class="step-label">② Chọn loại, ghi âm/tải tệp hoặc nhập nội dung</div>', unsafe_allow_html=True)
+        loai_hien_thi = st.radio(
+            "Loại dữ liệu đầu vào",
+            options=ALL_INPUT_TYPES,
+            key="input_type",
+            horizontal=True,
+            label_visibility="collapsed",
+        )
         loai_code = TYPE_TO_CODE[loai_hien_thi]
 
-        placeholder = ("Dán nội dung tin nhắn cần kiểm tra (ví dụ: thông báo khóa tài khoản, ưu đãi, OTP...)"
-                       if loai_code == "tin_nhan"
-                       else "Dán đường link cần kiểm tra (ví dụ: http://dangnhap-bank.xyz/verify)")
-        noi_dung = st.text_area("Nội dung cần phân tích", key="input_text", height=170,
-                                placeholder=placeholder, max_chars=MAX_CHARS, label_visibility="collapsed")
+        if loai_code in ("tin_nhan", "email", "ghi_am"):
+            render_live_mic_widget()
+
+        if loai_code == "hinh_anh":
+            img_file = st.file_uploader(
+                "Tải ảnh chụp màn hình (SMS, Zalo, Email, thông báo lừa đảo)",
+                type=["png", "jpg", "jpeg", "webp"],
+                key="ocr_image_uploader",
+            )
+            if img_file is not None and st.button("🔎 Trích xuất chữ từ ảnh (OCR)", key="run_ocr_btn", **STRETCH):
+                ok_ocr, ocr_out = extract_text_from_image(img_file)
+                if ok_ocr:
+                    st.session_state.input_text = ocr_out
+                    st.success("Đã trích xuất nội dung từ ảnh vào ô bên dưới.")
+                    st.rerun()
+                else:
+                    st.warning(ocr_out)
+
+        if loai_code == "ghi_am":
+            audio_file = st.file_uploader(
+                "Tải bản ghi âm cuộc điện thoại (.wav, .mp3, .m4a, .ogg)",
+                type=["wav", "mp3", "m4a", "ogg"],
+                key="call_audio_uploader",
+            )
+            if audio_file is not None and st.button("🎧 Chuyển bản ghi âm thành văn bản", key="run_stt_btn", **STRETCH):
+                ok_stt, stt_out = transcribe_audio_file(audio_file)
+                if ok_stt:
+                    st.session_state.input_text = stt_out
+                    st.success("Đã chuyển lời thoại thành văn bản vào ô bên dưới.")
+                    st.rerun()
+                else:
+                    st.warning(stt_out)
+
+        if loai_code == "email":
+            c_sender, c_subj = st.columns(2)
+            with c_sender:
+                st.text_input("Địa chỉ email người gửi", placeholder="ví dụ: support@bank-verify.xyz", key="email_sender")
+            with c_subj:
+                st.text_input("Tiêu đề email", placeholder="ví dụ: Khẩn: Xác minh bảo mật tài khoản", key="email_subject")
+
+        placeholder_map = {
+            "tin_nhan": "Dán nội dung tin nhắn hoặc dùng Mic phía trên...",
+            "link": "Dán đường link cần kiểm tra (ví dụ: http://dangnhap-bank.xyz/verify)",
+            "email": "Dán toàn bộ nội dung email (kèm đường link nếu có)...",
+            "hinh_anh": "Nội dung chữ trích xuất từ ảnh sẽ hiện ở đây (hoặc dán/sửa trực tiếp)...",
+            "ghi_am": "Nội dung cuộc gọi sau khi chuyển sang văn bản sẽ hiện ở đây (hoặc dán/sửa trực tiếp)...",
+        }
+
+        noi_dung = st.text_area(
+            "Nội dung cần phân tích",
+            key="input_text",
+            height=155,
+            placeholder=placeholder_map.get(loai_code, "Nhập nội dung cần kiểm tra..."),
+            max_chars=MAX_CHARS,
+            label_visibility="collapsed",
+        )
         st.caption(f"Độ dài: {len(noi_dung)}/{MAX_CHARS} ký tự · 🔒 Không nhập OTP, mật khẩu, CCCD hoặc số tài khoản thật.")
+
+        payload_text = noi_dung.strip()
+        if loai_code == "email" and payload_text:
+            sender = (st.session_state.get("email_sender") or "").strip()
+            subject = (st.session_state.get("email_subject") or "").strip()
+            header_parts = []
+            if sender:
+                header_parts.append(f"Người gửi: {sender}")
+            if subject:
+                header_parts.append(f"Tiêu đề: {subject}")
+            if header_parts:
+                payload_text = "\n".join(header_parts) + "\n\n" + payload_text
 
         b1, b2 = st.columns([2.4, 1])
         with b1:
@@ -852,16 +1084,16 @@ with col_left:
         with b2:
             st.button("🗑️ Làm mới", on_click=_reset_form, **STRETCH)
 
-        empty_error = check_clicked and not noi_dung.strip()
+        empty_error = check_clicked and not payload_text
         if empty_error:
-            st.error("Vui lòng nhập nội dung tin nhắn hoặc đường link trước khi phân tích.")
+            st.error("Vui lòng nhập, ghi âm hoặc tải tệp nội dung trước khi phân tích.")
 
 with col_right:
     with st.container(border=True):
         st.markdown('<div class="step-label">③ Báo cáo đánh giá rủi ro từ AI</div>', unsafe_allow_html=True)
 
         if check_clicked and not empty_error:
-            run_analysis(noi_dung.strip(), loai_code)
+            run_analysis(payload_text, loai_code)
 
         latest = st.session_state.latest_result
         if latest is None:
@@ -869,13 +1101,12 @@ with col_right:
                 <div class="empty-state">
                   <div style="font-size:2.2rem">🛡️</div>
                   <h4>Sẵn sàng kiểm tra dấu hiệu lừa đảo</h4>
-                  <p style="margin:0;font-size:.92rem">Chọn một kịch bản mẫu hoặc dán nội dung vào ô bên trái,
+                  <p style="margin:0;font-size:.92rem">Chọn kịch bản mẫu, ghi âm/OCR/tải tệp hoặc dán nội dung vào ô bên trái,
                   rồi bấm <strong>Phân tích rủi ro ngay</strong>.</p>
                 </div>"""), unsafe_allow_html=True)
         else:
             render_result(latest)
 
-# Nhật ký kiểm tra (lưu trong SQLite)
 history_rows = _load_scan_history_rows()
 if history_rows:
     with st.container(border=True):
@@ -884,7 +1115,6 @@ if history_rows:
         hc2.button("🧹 Xóa lịch sử", on_click=_clear_scan_history, key="clear_history_btn", **STRETCH)
         st.dataframe(history_rows, hide_index=True, **STRETCH)
 
-# Nhật ký cảnh báo người thân (lưu trong SQLite)
 alert_rows = _load_alert_rows()
 if alert_rows:
     with st.container(border=True):
@@ -900,8 +1130,8 @@ st.markdown(h("""
       <p>Quy trình đánh giá nhanh gọn giúp người dùng nhận diện rủi ro trước khi thao tác tài chính.</p>
     </div>
     <div class="grid3">
-      <div class="feature"><div class="step-no">1</div><h3>Tiếp nhận & làm sạch</h3>
-        <p>Nhận tin nhắn hoặc đường link, chuẩn hóa văn bản và vô hiệu hóa liên kết khi hiển thị.</p></div>
+      <div class="feature"><div class="step-no">1</div><h3>Tiếp nhận & chuyển đổi</h3>
+        <p>Nhận SMS, URL, Email, ảnh OCR, tệp ghi âm hoặc mic trực tiếp và chuẩn hóa dữ liệu.</p></div>
       <div class="feature"><div class="step-no">2</div><h3>Chấm điểm & giải thích</h3>
         <p>Ước lượng xác suất rủi ro trên thang 0–100 qua mô hình học máy và liệt kê lý do kèm khuyến nghị.</p></div>
       <div class="feature"><div class="step-no">3</div><h3>Khuyến nghị & cảnh báo</h3>
@@ -912,26 +1142,24 @@ st.markdown(h("""
 with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở lý thuyết chấm điểm (0–100)", expanded=False):
     st.markdown("#### 1. Nguồn dữ liệu mô hình & cơ chế cập nhật thông tin lừa đảo")
     st.markdown("""
-    * **Kiến trúc mô hình đã huấn luyện (`AIC 2026/model.py`):** Hệ thống sử dụng hai mô hình phân loại riêng biệt đã lưu dưới dạng artifact (`.pkl`):
-      * **Nhánh tin nhắn (`tin_nhan`):** Vector hóa văn bản đầu vào qua `sms_vectorizer.pkl` và phân loại bằng `sms_model.pkl` (`spam` / `ham`).
-      * **Nhánh đường link (`link`):** Trích xuất đặc trưng URL qua `extract_url_features` cùng danh sách đuôi tên miền đáng ngờ `url_suspicious_tlds.pkl`, phân loại bằng `url_model.pkl` (`phishing` / `benign`).
-    * **Tình trạng cập nhật dữ liệu & cảnh báo lừa đảo (MVP):** Ở phiên bản hiện tại, các mô hình và danh sách TLD hoạt động dựa trên bộ dữ liệu huấn luyện tĩnh đã đóng gói trong thư mục `models/` (kèm các kịch bản kiểm thử ở `sample_data.py`), **chưa kết nối nguồn cảnh báo lừa đảo tự động theo thời gian thực** từ bên ngoài (như cơ quan chức năng hay ngân hàng). Khi xuất hiện hình thức lừa đảo mới, nhóm cập nhật bằng cách bổ sung dữ liệu, huấn luyện lại mô hình/TLD và thay thế file `.pkl`.
+    * **Kiến trúc mô hình đã huấn luyện (`AIC 2026/model.py`):** Sử dụng hai mô hình phân loại lưu dưới dạng artifact (`.pkl`):
+      * **Nhánh văn bản/email/OCR/ghi âm:** Vector hóa qua `sms_vectorizer.pkl` và phân loại bằng `sms_model.pkl` (`spam` / `ham`), kết hợp kiểm tra thêm URL nếu có trong email/ảnh.
+      * **Nhánh đường link (`link`):** Trích xuất đặc trưng qua `extract_url_features` cùng `url_suspicious_tlds.pkl`, phân loại bằng `url_model.pkl` (`phishing` / `benign`).
+    * **Tình trạng cập nhật dữ liệu (MVP):** Hiện dùng bộ artifact tĩnh trong `models/` (kèm kịch bản ở `sample_data.py`), chưa nối feed cảnh báo tự động theo thời gian thực từ bên ngoài; khi có thủ đoạn mới cần huấn luyện lại và cập nhật `.pkl`.
     """)
 
     st.divider()
     st.markdown("#### 2. Cơ sở lý thuyết đánh giá điểm rủi ro (0–100)")
     st.markdown(r"""
-    Thay vì chỉ trả về nhãn nhị phân cứng nhắc, SafeGuard AI quy đổi **xác suất dự đoán lớp rủi ro** từ mô hình xác suất (`predict_proba`) thành **điểm rủi ro 0–100** để người dùng dễ đánh giá mức độ nguy hiểm:
+    Quy đổi xác suất dự đoán lớp rủi ro (`predict_proba`) thành điểm **0–100**:
 
-    * **Với tin nhắn (`tin_nhan`):**
-      $$\text{Điểm rủi ro} = \text{round}\!\left(P(\text{spam} \mid X_{\text{text}}) \times 100\right)$$
-    * **Với đường link (`link`):**
-      $$\text{Điểm rủi ro} = \text{round}\!\left(P(\text{phishing} \mid X_{\text{url}}) \times 100\right)$$
+    * **Với văn bản/email/OCR/ghi âm:** $\text{Điểm rủi ro} = \text{round}\!\left(P(\text{spam} \mid X_{\text{text}}) \times 100\right)$
+    * **Với đường link:** $\text{Điểm rủi ro} = \text{round}\!\left(P(\text{phishing} \mid X_{\text{url}}) \times 100\right)$
 
-    **Ngưỡng quy đổi mức cảnh báo (`get_risk_level`):**
-    * **✅ An toàn (`< 40` điểm):** Xác suất thuộc nhóm `spam` hoặc `phishing` ở mức thấp; vẫn khuyến nghị kiểm tra kỹ người gửi/tên miền trước khi giao dịch.
-    * **⚠️ Nghi ngờ (`40` đến `< 70` điểm):** Có tín hiệu rủi ro trung bình — cần xác minh lại qua kênh chính thức của ngân hàng.
-    * **🚨 Nguy hiểm (`>= 70` điểm):** Xác suất `spam` hoặc `phishing` cao — cảnh báo người dùng không truy cập/cung cấp thông tin và kích hoạt cảnh báo tới người thân (nếu đã bật).
+    **Ngưỡng phân loại (`get_risk_level`):**
+    * **✅ An toàn (`< 40`):** Rủi ro thấp.
+    * **⚠️ Nghi ngờ (`40`–`69`):** Cần xác minh qua kênh chính thức.
+    * **🚨 Nguy hiểm (`>= 70`):** Rủi ro cao, kích hoạt cảnh báo người thân nếu đã bật.
     """)
 
 st.markdown(h("""

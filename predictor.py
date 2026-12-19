@@ -1,11 +1,8 @@
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List
 
-# ==============================================================================
-# NẠP MÔ HÌNH LÕI TỪ THƯ MỤC AIC 2026/model.py
-# ==============================================================================
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "AIC 2026"
 
@@ -20,12 +17,13 @@ except Exception as exc:
     _MODEL_IMPORT_ERROR = exc
 
 USE_REAL_MODEL = True
+URL_PATTERN = re.compile(r"(?:https?://|www\.)[^\s<>\"']+", re.IGNORECASE)
+
+VALID_TYPES = ("tin_nhan", "link", "email", "hinh_anh", "ghi_am")
+TEXT_LIKE_TYPES = ("tin_nhan", "email", "hinh_anh", "ghi_am")
 
 
 def _mock_predict(noi_dung: str, loai: str) -> Dict[str, Any]:
-    """
-    Hàm mô phỏng (Mock) sát với kịch bản thực tế để dự phòng hoặc kiểm thử UI.
-    """
     text = noi_dung.strip()
     text_lower = text.lower()
 
@@ -85,11 +83,11 @@ def _mock_predict(noi_dung: str, loai: str) -> Dict[str, Any]:
             "khuyen_nghi": "Chưa ghi nhận dấu hiệu bất thường rõ rệt, nhưng cần thận trọng nếu trang web yêu cầu cung cấp thông tin cá nhân."
         }
 
-    # Trường hợp loai == "tin_nhan"
     urgent_patterns = [
         "otp", "khoa tai khoan", "khóa tài khoản", "tam ngung", "tạm ngừng",
         "xac minh", "xác minh", "cap nhat sinh trac", "cập nhật sinh trắc",
-        "truy cap", "truy cập", "http://", "https://", "bit.ly"
+        "truy cap", "truy cập", "http://", "https://", "bit.ly",
+        "cong an", "công an", "vien kiem sat", "viện kiểm sát", "chuyen tien", "chuyển tiền"
     ]
     promo_patterns = [
         "trung thuong", "trúng thưởng", "hoan tien", "hoàn tiền",
@@ -99,16 +97,16 @@ def _mock_predict(noi_dung: str, loai: str) -> Dict[str, Any]:
     matched_urgent = [p for p in urgent_patterns if p in text_lower]
     if len(matched_urgent) >= 2 or ("otp" in text_lower and ("http" in text_lower or "khoa" in text_lower or "khóa" in text_lower)):
         reasons = [
-            "Nội dung tạo tâm lý khẩn cấp, đe dọa khóa/tạm ngừng tài khoản để thúc ép người dùng thao tác vội vàng.",
-            "Có dấu hiệu dẫn dụ người dùng cung cấp mã xác thực OTP hoặc truy cập liên kết bên ngoài."
+            "Nội dung tạo tâm lý khẩn cấp, đe dọa hoặc yêu cầu thao tác nhanh để dẫn dụ người dùng.",
+            "Có dấu hiệu liên quan đến mã xác thực OTP, chuyển tiền hoặc truy cập liên kết bên ngoài."
         ]
-        if re.search(r"https?://|www\.|\.xyz|\.top|bit\.ly", text_lower):
-            reasons.append("Tin nhắn đính kèm đường dẫn lạ không thuộc tên miền chính thức của ngân hàng.")
+        if URL_PATTERN.search(text_lower) or re.search(r"\.xyz|\.top|bit\.ly", text_lower):
+            reasons.append("Nội dung có chứa đường dẫn lạ hoặc liên kết rút gọn đáng ngờ.")
         return {
             "diem_rui_ro": 94,
             "muc_canh_bao": "Nguy hiểm",
             "ly_do": reasons,
-            "khuyen_nghi": "Không trả lời tin nhắn, không bấm vào liên kết đính kèm và tuyệt đối không đọc/nhập mã OTP cho bất kỳ ai."
+            "khuyen_nghi": "Không làm theo yêu cầu khẩn cấp, không bấm vào liên kết lạ và tuyệt đối không đọc/nhập mã OTP hoặc chuyển tiền cho người lạ."
         }
 
     if any(p in text_lower for p in promo_patterns):
@@ -116,26 +114,23 @@ def _mock_predict(noi_dung: str, loai: str) -> Dict[str, Any]:
             "diem_rui_ro": 58,
             "muc_canh_bao": "Nghi ngờ",
             "ly_do": [
-                "Chứa từ khóa mời chào ưu đãi tài chính, hoàn tiền hoặc nâng hạn mức thường gặp trong kịch bản lừa đảo.",
-                "Không thể xác minh tính chính danh của người gửi nếu không đi kèm SMS Brandname chính thức."
+                "Chứa từ khóa mời chào ưu đãi tài chính, hoàn tiền, nâng hạn mức hoặc vay vốn dễ gặp trong kịch bản lừa đảo.",
+                "Cần xác minh kỹ nguồn gửi qua kênh chính thống."
             ],
-            "khuyen_nghi": "Không tự ý chuyển khoản phí hồ sơ hay cung cấp thông tin thẻ. Liên hệ số hotline in trên mặt sau thẻ ngân hàng để xác nhận."
+            "khuyen_nghi": "Không chuyển khoản phí hồ sơ hay cung cấp thông tin thẻ. Liên hệ hotline chính thức của ngân hàng để xác nhận."
         }
 
     return {
         "diem_rui_ro": 12,
         "muc_canh_bao": "An toàn",
         "ly_do": [
-            "Không phát hiện từ khóa thúc ép khẩn cấp, yêu cầu mã OTP hay đường dẫn đáng ngờ trong nội dung tin nhắn."
+            "Không phát hiện từ khóa thúc ép khẩn cấp, yêu cầu mã OTP hay dấu hiệu rủi ro rõ rệt trong nội dung."
         ],
-        "khuyen_nghi": "Nội dung tin nhắn hiện chưa có dấu hiệu lừa đảo. Luôn duy trì nguyên tắc bảo mật thông tin đăng nhập cá nhân."
+        "khuyen_nghi": "Nội dung hiện chưa có dấu hiệu lừa đảo rõ rệt. Luôn duy trì nguyên tắc bảo mật thông tin cá nhân."
     }
 
 
 def _map_core_result(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Chuyển đổi kết quả từ AIC 2026/model.py sang định dạng chuẩn của giao diện.
-    """
     diem_raw = raw.get("diem_rui_ro", raw.get("risk_score", 0))
     muc_raw = raw.get("muc_canh_bao", raw.get("level", "Nghi ngờ"))
     ly_do_raw = raw.get("ly_do", raw.get("reasons", []))
@@ -163,34 +158,44 @@ def _map_core_result(raw: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def predict(noi_dung: str, loai: str) -> Dict[str, Any]:
-    """
-    Hàm chuẩn hóa đầu vào/đầu ra gọi từ giao diện Streamlit.
-    """
-    if not noi_dung or not noi_dung.strip():
-        raise ValueError("Nội dung kiểm tra không được để trống.")
-
-    if loai not in ("tin_nhan", "link"):
-        raise ValueError("Loại dữ liệu không hợp lệ (chỉ chấp nhận 'tin_nhan' hoặc 'link').")
-
-    clean_text = noi_dung.strip()
-
+def _call_single_engine(clean_text: str, engine_type: str) -> Dict[str, Any]:
     if USE_REAL_MODEL:
         if _core_model_predict is None:
             raise RuntimeError(f"Không thể nạp AIC 2026/model.py: {_MODEL_IMPORT_ERROR}")
-        raw_result = _map_core_result(_core_model_predict(clean_text, loai))
-    else:
-        raw_result = _mock_predict(clean_text, loai)
+        return _map_core_result(_core_model_predict(clean_text, engine_type))
+    return _mock_predict(clean_text, engine_type)
 
-    # Chuẩn hóa và ép kiểu dữ liệu đầu ra để đảm bảo UI luôn hiển thị ổn định
+
+def predict(noi_dung: str, loai: str) -> Dict[str, Any]:
+    if not noi_dung or not noi_dung.strip():
+        raise ValueError("Nội dung kiểm tra không được để trống.")
+
+    if loai not in VALID_TYPES:
+        raise ValueError(f"Loại dữ liệu không hợp lệ (chỉ chấp nhận {VALID_TYPES}).")
+
+    clean_text = noi_dung.strip()
+    engine_type = "link" if loai == "link" else "tin_nhan"
+    raw_result = _call_single_engine(clean_text, engine_type)
+
     diem = int(max(0, min(100, raw_result.get("diem_rui_ro", 0))))
-    muc = str(raw_result.get("muc_canh_bao", "Nghi ngờ"))
-    if muc not in ("An toàn", "Nghi ngờ", "Nguy hiểm"):
-        muc = "Nguy hiểm" if diem >= 70 else ("Nghi ngờ" if diem >= 40 else "An toàn")
+    ly_do: List[str] = list(raw_result.get("ly_do", [])) if isinstance(raw_result.get("ly_do", []), list) else [str(raw_result.get("ly_do", ""))]
 
-    ly_do = raw_result.get("ly_do", [])
-    if isinstance(ly_do, str):
-        ly_do = [ly_do]
+    # Nếu là email hoặc hình ảnh có chứa link, kiểm tra thêm từng URL tìm thấy
+    if loai in ("email", "hinh_anh"):
+        found_urls = URL_PATTERN.findall(clean_text)[:3]
+        for u in found_urls:
+            url_res = _call_single_engine(u, "link")
+            url_score = int(max(0, min(100, url_res.get("diem_rui_ro", 0))))
+            if url_score > diem:
+                diem = url_score
+            if url_res.get("muc_canh_bao") in ("Nghi ngờ", "Nguy hiểm"):
+                ly_do.append(f"Phát hiện liên kết ({url_res.get('muc_canh_bao')}, {url_score}/100) trong nội dung.")
+
+    muc = str(raw_result.get("muc_canh_bao", "Nghi ngờ"))
+    if loai in ("email", "hinh_anh") and URL_PATTERN.findall(clean_text):
+        muc = "Nguy hiểm" if diem >= 70 else ("Nghi ngờ" if diem >= 40 else "An toàn")
+    elif muc not in ("An toàn", "Nghi ngờ", "Nguy hiểm"):
+        muc = "Nguy hiểm" if diem >= 70 else ("Nghi ngờ" if diem >= 40 else "An toàn")
 
     khuyen_nghi = str(
         raw_result.get("khuyen_nghi", "Vui lòng kiểm tra lại thông tin qua kênh chính thức của ngân hàng.")
@@ -199,6 +204,6 @@ def predict(noi_dung: str, loai: str) -> Dict[str, Any]:
     return {
         "diem_rui_ro": diem,
         "muc_canh_bao": muc,
-        "ly_do": ly_do,
-        "khuyen_nghi": khuyen_nghi
+        "ly_do": [x for x in ly_do if x],
+        "khuyen_nghi": khuyen_nghi,
     }
