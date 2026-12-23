@@ -10,8 +10,13 @@ from __future__ import annotations
 
 from datetime import datetime
 import html
+import hashlib
+import hmac
 import io
+import logging
+import os
 import re
+import secrets
 import time
 
 import streamlit as st
@@ -111,6 +116,38 @@ def is_valid_vn_phone(phone: str) -> bool:
     return bool(re.fullmatch(r"0\d{9}", norm))
 
 
+LOG = logging.getLogger("safeguard")
+DEMO_PASSWORD = os.environ.get("SAFEGUARD_DEMO_PASSWORD", "")  # đặt trong Secrets nếu muốn bật tài khoản demo
+MIN_PASSWORD_LEN = 8
+
+_MASK_RULES = [
+    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[email đã ẩn]"),
+    (re.compile(r"\b\d{6,}\b"), "[số đã ẩn]"),
+]
+
+
+def mask_sensitive(text: str) -> str:
+    """Che email và dãy số dài (OTP, số thẻ, số tài khoản, CCCD) trước khi lưu nhật ký."""
+    out = str(text or "")
+    for pattern, repl in _MASK_RULES:
+        out = pattern.sub(repl, out)
+    return out
+
+
+def _hash_pw(password: str, salt: str | None = None) -> str:
+    salt = salt or secrets.token_hex(8)
+    digest = hashlib.pbkdf2_hmac("sha256", (password or "").encode(), salt.encode(), 120_000).hex()
+    return f"{salt}${digest}"
+
+
+def _verify_pw(password: str, stored: str) -> bool:
+    try:
+        salt, _ = stored.split("$", 1)
+    except ValueError:
+        return False
+    return hmac.compare_digest(_hash_pw(password, salt), stored)
+
+
 # ───────────────────────── HELPER ĐA PHƯƠNG THỨC (OCR / STT / MIC) ─────────────────────────
 def extract_text_from_image(uploaded_file) -> tuple[bool, str]:
     try:
@@ -128,7 +165,8 @@ def extract_text_from_image(uploaded_file) -> tuple[bool, str]:
             return False, "Không nhận diện được chữ rõ ràng trong ảnh. Hãy thử ảnh nét hơn hoặc nhập thủ công."
         return True, text
     except Exception as exc:  # noqa: BLE001
-        return False, f"Lỗi khi đọc chữ từ ảnh (OCR): {exc}"
+        LOG.error("OCR lỗi: %s", exc)
+        return False, "Không đọc được chữ từ ảnh này. Hãy thử ảnh khác hoặc nhập nội dung thủ công."
 
 
 def transcribe_audio_file(uploaded_file) -> tuple[bool, str]:
@@ -162,7 +200,8 @@ def transcribe_audio_file(uploaded_file) -> tuple[bool, str]:
             return False, "Không nhận diện được lời nói từ bản ghi âm."
         return True, transcript
     except Exception as exc:  # noqa: BLE001
-        return False, f"Không thể chuyển giọng nói thành văn bản: {exc}"
+        LOG.error("STT lỗi: %s", exc)
+        return False, "Không chuyển được bản ghi âm thành văn bản. Hãy thử tệp .wav rõ tiếng hơn hoặc nhập thủ công."
 
 
 def render_live_mic_widget() -> None:
@@ -241,9 +280,10 @@ def render_live_mic_widget() -> None:
 
           function copyTranscript() {
             const area = document.getElementById("micTranscript");
-            area.select();
-            document.execCommand("copy");
-            document.getElementById("micStatus").innerText = "Đã copy! Hãy dán (Ctrl+V) vào ô nội dung bên dưới.";
+            const done = () => { document.getElementById("micStatus").innerText = "Đã copy. Dán (Ctrl+V) vào ô nội dung bên dưới."; };
+            if (navigator.clipboard && window.isSecureContext) {
+              navigator.clipboard.writeText(area.value).then(done).catch(() => { area.select(); done(); });
+            } else { area.select(); done(); }
           }
         </script>
         """,
@@ -386,6 +426,12 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
   .grid3,.footer-grid{grid-template-columns:1fr}
   .block-container{padding-top:5rem}
 }
+a:focus-visible,summary:focus-visible,.cta:focus-visible,.btn-ghost:focus-visible{outline:3px solid var(--accent); outline-offset:3px; border-radius:8px}
+[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"]{display:none !important}
+.demo-note{background:#FFF7E6; border:1px solid #FCD9A0; color:#7A4B00; border-radius:12px; padding:.65rem .95rem;
+  font-size:.9rem; margin:.2rem 0 1rem}
+.help-card{background:#FFF1F2; border:1px solid #FECDD3; border-radius:12px; padding:.9rem 1.1rem; color:#7F1D1D;
+  font-size:.95rem; line-height:1.55; margin-top:.7rem}
 @media (prefers-reduced-motion:reduce){*{transition:none !important; scroll-behavior:auto !important}}
 </style>
 """
@@ -401,17 +447,17 @@ def _init_storage() -> None:
             pass
 
     if "mem_users" not in st.session_state:
-        st.session_state.mem_users = {
-            "demo@safeguard.ai": {
+        st.session_state.mem_users = {}
+        if DEMO_PASSWORD:
+            st.session_state.mem_users["demo@safeguard.ai"] = {
                 "id": None,
                 "email": "demo@safeguard.ai",
                 "full_name": "Người dùng Demo",
-                "password": "123",
+                "password_hash": _hash_pw(DEMO_PASSWORD),
                 "relative_name": "Người thân",
                 "relative_phone": "0901234567",
                 "auto_alert": True,
             }
-        }
     if "current_user_email" not in st.session_state:
         st.session_state.current_user_email = None
     if "auth_modal_open" not in st.session_state:
@@ -453,8 +499,8 @@ def _register_user_persisted(
 
     if not clean_email or "@" not in clean_email:
         return False, "Vui lòng nhập địa chỉ email hợp lệ."
-    if len(password or "") < 4:
-        return False, "Mật khẩu cần ít nhất 4 ký tự."
+    if len(password or "") < MIN_PASSWORD_LEN:
+        return False, f"Mật khẩu cần ít nhất {MIN_PASSWORD_LEN} ký tự."
     if (rel_phone or "").strip() and not is_valid_vn_phone(rel_phone):
         return False, "Số điện thoại người thân chưa đúng định dạng (ví dụ: 0912345678)."
 
@@ -472,7 +518,8 @@ def _register_user_persisted(
                 st.session_state.current_user_email = clean_email
             return ok, msg
         except Exception as exc:  # noqa: BLE001
-            return False, f"Lỗi cơ sở dữ liệu: {exc}"
+            LOG.error("DB đăng ký lỗi: %s", exc)
+            return False, "Chưa thể tạo tài khoản lúc này. Vui lòng thử lại sau."
 
     if clean_email in st.session_state.mem_users:
         return False, "Email này đã được đăng ký."
@@ -480,7 +527,7 @@ def _register_user_persisted(
         "id": None,
         "email": clean_email,
         "full_name": full_name_clean,
-        "password": password,
+        "password_hash": _hash_pw(password),
         "relative_name": rel_name_clean,
         "relative_phone": phone_clean,
         "auto_alert": bool(auto_alert and phone_clean),
@@ -489,24 +536,40 @@ def _register_user_persisted(
     return True, "Đăng ký tài khoản thành công!"
 
 
+def _login_failed() -> None:
+    n = st.session_state.get("login_fails", 0) + 1
+    st.session_state.login_fails = n
+    if n >= 5:
+        st.session_state.login_locked_until = time.time() + 60
+        st.session_state.login_fails = 0
+
+
 def _login_user_persisted(email: str, password: str) -> tuple[bool, str]:
     _init_storage()
     clean_email = (email or "").strip().lower()
+    locked_until = st.session_state.get("login_locked_until", 0)
+    if locked_until > time.time():
+        return False, f"Bạn đã nhập sai nhiều lần. Vui lòng thử lại sau {int(locked_until - time.time())} giây."
 
     if DB_AVAILABLE and db is not None:
         try:
             ok, msg, profile = db.authenticate_user(clean_email, password or "")
             if ok and profile:
                 st.session_state.current_user_email = profile["email"]
+                st.session_state.login_fails = 0
+            elif not ok:
+                _login_failed()
             return ok, msg
         except Exception:  # noqa: BLE001
             pass
 
     rec = st.session_state.mem_users.get(clean_email)
-    if rec and rec.get("password") == (password or ""):
+    if rec and _verify_pw(password or "", rec.get("password_hash", "")):
         st.session_state.current_user_email = clean_email
+        st.session_state.login_fails = 0
         return True, f"Đăng nhập thành công! Xin chào {rec['full_name']}."
-    return False, "Email hoặc mật khẩu chưa đúng. (Tài khoản mẫu: demo@safeguard.ai / mật khẩu: 123)"
+    _login_failed()
+    return False, "Email hoặc mật khẩu chưa đúng."
 
 
 def _save_relative_persisted(user: dict, rel_name: str, rel_phone: str, auto_alert: bool) -> tuple[bool, str]:
@@ -526,7 +589,8 @@ def _save_relative_persisted(user: dict, rel_name: str, rel_phone: str, auto_ale
                 auto_alert=bool(auto_alert and phone_clean),
             )
         except Exception as exc:  # noqa: BLE001
-            return False, f"Không thể lưu vào SQLite: {exc}"
+            LOG.error("DB cập nhật người thân lỗi: %s", exc)
+            return False, "Chưa thể lưu thông tin người thân. Vui lòng thử lại."
 
     email = user.get("email")
     if email and email in st.session_state.mem_users:
@@ -541,11 +605,11 @@ def _save_scan_log(code: str, text: str, diem: int, muc: str, elapsed_ms: float,
     user_id = user.get("id") if user else None
     loai_label = TYPE_LABELS_VI.get(code, code)
 
-    if DB_AVAILABLE and db is not None:
+    if DB_AVAILABLE and db is not None and user_id is not None:
         try:
             db.log_scan_result(
                 input_type=loai_label,
-                content=text,
+                content=mask_sensitive(text),
                 risk_score=float(diem),
                 risk_level=muc,
                 verdict=LEVELS.get(muc, {}).get("headline", muc),
@@ -560,7 +624,7 @@ def _save_scan_log(code: str, text: str, diem: int, muc: str, elapsed_ms: float,
     icon = LEVELS.get(muc, {}).get("icon", "ℹ️")
     st.session_state.mem_history.insert(0, {
         "Loại": loai_label,
-        "Nội dung": text[:50] + ("..." if len(text) > 50 else ""),
+        "Nội dung": mask_sensitive(text)[:50] + ("..." if len(mask_sensitive(text)) > 50 else ""),
         "Điểm rủi ro": f"{diem}/100",
         "Mức cảnh báo": f"{icon} {muc}",
         "Tốc độ": f"{elapsed_ms:.0f} ms",
@@ -572,7 +636,7 @@ def _load_scan_history_rows() -> list[dict]:
     _, user = _get_active_user()
     user_id = user.get("id") if user else None
 
-    if DB_AVAILABLE and db is not None:
+    if DB_AVAILABLE and db is not None and user_id is not None:
         try:
             rows = db.get_scan_logs(
                 user_id=int(user_id) if user_id is not None else None,
@@ -605,7 +669,7 @@ def _load_scan_history_rows() -> list[dict]:
 def _clear_scan_history() -> None:
     _, user = _get_active_user()
     user_id = user.get("id") if user else None
-    if DB_AVAILABLE and db is not None:
+    if DB_AVAILABLE and db is not None and user_id is not None:
         try:
             db.clear_scan_logs(user_id=int(user_id) if user_id is not None else None)
         except Exception:  # noqa: BLE001
@@ -643,7 +707,7 @@ def _record_alert_log(recipient_label: str, risk_score_label: str, alert_msg: st
 def _load_alert_rows() -> list[dict]:
     _, user = _get_active_user()
     user_id = user.get("id") if user else None
-    if DB_AVAILABLE and db is not None:
+    if DB_AVAILABLE and db is not None and user_id is not None:
         try:
             return db.get_alert_logs(
                 user_id=int(user_id) if user_id is not None else None,
@@ -657,7 +721,7 @@ def _load_alert_rows() -> list[dict]:
 def _clear_alert_logs() -> None:
     _, user = _get_active_user()
     user_id = user.get("id") if user else None
-    if DB_AVAILABLE and db is not None:
+    if DB_AVAILABLE and db is not None and user_id is not None:
         try:
             db.clear_alert_logs(user_id=int(user_id) if user_id is not None else None)
         except Exception:  # noqa: BLE001
@@ -722,7 +786,7 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
                     "Email", placeholder="minhanh@example.com", key=f"reg_email_{key_prefix}"
                 )
                 reg_pw = st.text_input(
-                    "Mật khẩu", type="password", placeholder="Tối thiểu 4 ký tự", key=f"reg_pw_{key_prefix}"
+                    "Mật khẩu", type="password", placeholder="Tối thiểu 8 ký tự", key=f"reg_pw_{key_prefix}"
                 )
                 reg_rel_name = st.text_input(
                     "Tên người thân tin cậy", value="Người thân", key=f"reg_rel_name_{key_prefix}"
@@ -811,22 +875,90 @@ def _render_account_bar() -> None:
             _render_auth_forms(key_prefix="main")
 
 
-with st.sidebar:
-    st.markdown("### 🛡️ Tài khoản & Người thân")
-    _render_auth_forms(key_prefix="sidebar")
 
 
 # ───────────────────────── 4. LOGIC PHÂN TÍCH ─────────────────────────
+# ── RULES START ──
+import unicodedata
+
+_LEVEL_RANK = {"An toàn": 0, "Nghi ngờ": 1, "Nguy hiểm": 2}
+_RULE_ADVICE = {
+    "Nghi ngờ": "Không bấm link và không gọi lại số trong tin nhắn. Hãy tự mở ứng dụng hoặc gọi hotline chính thức của ngân hàng để kiểm tra.",
+    "Nguy hiểm": "Không làm theo hướng dẫn, tuyệt đối không cung cấp OTP hay mật khẩu. Hãy xóa tin nhắn và báo ngay cho ngân hàng hoặc người thân.",
+}
+_NEG = re.compile(r"(khong|tuyet doi khong|dung|vui long khong)\s+(chia se|cung cap|tiet lo|gui|doc|cho ai)[^.]{0,30}")
+_RULES = [
+    ("đề nghị nâng hoặc tăng hạn mức thẻ", r"(nang|tang) han muc", 25),
+    ("ưu đãi, hoàn tiền, quà tặng hoặc trúng thưởng", r"hoan tien|uu dai|trung thuong|qua tang|nhan thuong|chuc mung", 15),
+    ("yêu cầu soạn tin gửi đầu số", r"soan tin|\bgui\s*(\d{3,5}(?![\d.,])|\dx{2,4})\b", 20),
+    ("dẫn dụ liên hệ Zalo, Telegram hoặc tư vấn viên", r"zalo|telegram|tu van vien|lien he (ngay|qua)", 10),
+    ("yêu cầu cung cấp OTP, mật khẩu hoặc mã xác thực",
+     r"(cung cap|gui|cho|nhap|doc|chia se|xac nhan|tiet lo)\s+(lai\s+)?(ma\s+)?(otp|mat khau|xac thuc|pin|cvv)", 35),
+    ("đe dọa khóa tài khoản hoặc thúc ép thời hạn",
+     r"(khoa|dong bang|tam ngung|ngung) (tai khoan|the)|bi khoa|trong vong \d+\s*(gio|phut)|ngay lap tuc|khan cap", 25),
+    ("giả danh cơ quan nhà nước", r"cong an|vien kiem sat|toa an|co quan dieu tra|bao hiem xa hoi|cuc thue", 20),
+    ("link rút gọn hoặc tên miền đáng ngờ",
+     r"bit\.ly|tinyurl|cutt\.ly|s\.id/|t\.ly/|rebrand\.ly|\.(xyz|top|vip|click|icu|cfd)\b", 25),
+    ("yêu cầu chuyển tiền hoặc nộp phí", r"chuyen (khoan|tien)|nop (phi|tien)|phi (xu ly|dat coc|bao hiem|giai ngan)", 25),
+    ("khoản tiền lớn bất thường", r"\d{1,3}([.,]\d{3}){2,}\s*(vnd|d\b|dong)", 10),
+    ("hứa vay nhanh hoặc giải ngân ngay", r"vay (nhanh|tien)|giai ngan|lai suat 0", 15),
+]
+_RULES = [(label, re.compile(pat), pts) for label, pat, pts in _RULES]
+
+
+def _fold(text: str) -> str:
+    t = unicodedata.normalize("NFD", str(text or "").lower())
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn").replace("đ", "d")
+    return re.sub(r"\s+", " ", t)
+
+
+def apply_scam_rules(text: str, res: dict) -> dict:
+    """Kết hợp điểm mô hình với quy tắc nhận diện thủ đoạn lừa đảo tiếng Việt (chỉ nâng mức, không hạ)."""
+    out = dict(res or {})
+    try:
+        model = float(out.get("diem_rui_ro", 0))
+    except (TypeError, ValueError):
+        model = 0.0
+    norm = _NEG.sub(" ", _fold(text))
+    hits = [(label, pts) for label, pat, pts in _RULES if pat.search(norm)]
+
+    reasons = out.get("ly_do") or []
+    if isinstance(reasons, str):
+        reasons = [reasons]
+    reasons = [
+        re.sub(r"\bSPAM\b", "tin rác/lừa đảo (SPAM)", re.sub(r"\bHAM\b", "tin bình thường (HAM)", str(r)))
+        for r in reasons
+    ]
+
+    final = model
+    if hits:
+        rule_score = min(100, sum(pts for _, pts in hits))
+        final = max(model, min(100.0, model * 0.5 + rule_score * 0.6))
+        if any(label.startswith("yêu cầu cung cấp OTP") for label, _ in hits):
+            final = max(final, 70.0)  # đòi OTP/mật khẩu là dấu hiệu lừa đảo nghiêm trọng
+        reasons = [f"Phát hiện dấu hiệu thủ đoạn: {label}." for label, _ in hits] + reasons
+        computed = "Nguy hiểm" if final >= 70 else "Nghi ngờ" if final >= 40 else "An toàn"
+        current = out.get("muc_canh_bao", "Nghi ngờ")
+        if _LEVEL_RANK.get(computed, 1) > _LEVEL_RANK.get(current, 1):
+            out["muc_canh_bao"] = computed
+            out["khuyen_nghi"] = _RULE_ADVICE[computed]
+    out["diem_model"] = round(model)
+    out["diem_rui_ro"] = round(final)
+    out["ly_do"] = reasons
+    return out
+# ── RULES END ──
+
+
 def run_analysis(text: str, code: str) -> None:
     with st.spinner("Đang phân tích ngữ cảnh, từ khóa và cấu trúc rủi ro..."):
         try:
             t0 = time.perf_counter()
-            res = predict(text, code)
+            res = apply_scam_rules(text, predict(text, code))
             elapsed_ms = (time.perf_counter() - t0) * 1000
         except Exception as exc:  # noqa: BLE001
             st.session_state.latest_result = None
             st.error("Không thể hoàn tất phân tích lúc này. Vui lòng thử lại sau ít phút.")
-            st.caption(f"Chi tiết kỹ thuật: {exc}")
+            LOG.error("Lỗi phân tích: %s", exc)
             return
 
     try:
@@ -843,7 +975,7 @@ def run_analysis(text: str, code: str) -> None:
 
     if alert_sent:
         ts = datetime.now().strftime("%H:%M:%S %d/%m/%Y")
-        alert_msg = f"[SafeGuard AI] Cảnh báo NGUY HIỂM ({diem}/100) cho tài khoản {email} lúc {ts}."
+        alert_msg = f"[Mô phỏng] [SafeGuard AI] Cảnh báo NGUY HIỂM ({diem}/100) cho tài khoản {email} lúc {ts}."
         _record_alert_log(
             recipient_label=f"{rel_name} ({rel_phone})",
             risk_score_label=f"{diem}/100",
@@ -859,12 +991,64 @@ def run_analysis(text: str, code: str) -> None:
         alert_sent=alert_sent,
     )
 
+    st.session_state.followup_q = None
     st.session_state.latest_result = {
         "data": res,
         "elapsed_ms": elapsed_ms,
         "loai": code,
         "preview": text,
     }
+
+
+FOLLOWUPS = {
+    "Vì sao nội dung này đáng ngờ?": "why",
+    "Tôi nên làm gì tiếp theo?": "next",
+    "Nếu đã lỡ làm theo thì sao?": "done",
+    "Xác minh qua kênh chính thức thế nào?": "verify",
+    "Kết quả này đáng tin đến mức nào?": "trust",
+}
+
+
+def render_followup(muc: str, diem: int, reasons: list, advice: str) -> None:
+    """Hỏi đáp theo mẫu có sẵn, dựa trên kết quả vừa phân tích (không dùng LLM, không bịa thông tin)."""
+    st.markdown('<div class="sub-title">💬 Hỏi thêm về kết quả này</div>', unsafe_allow_html=True)
+    cols = st.columns(2)
+    for i, (label, key) in enumerate(FOLLOWUPS.items()):
+        if cols[i % 2].button(label, key=f"fu_{key}", **STRETCH):
+            st.session_state.followup_q = key
+    q = st.session_state.get("followup_q")
+    if not q:
+        return
+
+    if q == "why":
+        if reasons:
+            body = "Hệ thống ghi nhận các dấu hiệu sau:<br>" + "<br>".join(f"• {esc(r)}" for r in reasons)
+        else:
+            body = "Hệ thống chưa ghi nhận dấu hiệu cụ thể nào. Điểm số đến từ mô hình học máy."
+        if muc == "An toàn":
+            body += "<br><br>Điểm thấp không có nghĩa là tuyệt đối an toàn. Nếu nội dung yêu cầu tiền, OTP hoặc mật khẩu, hãy vẫn xác minh."
+    elif q == "next":
+        steps = {
+            "Nguy hiểm": "Không bấm link, không gọi lại số trong tin nhắn, không cung cấp OTP hay mật khẩu. Xóa tin nhắn và báo cho người thân.",
+            "Nghi ngờ": "Tạm dừng mọi thao tác. Tự mở ứng dụng hoặc website chính thức của ngân hàng để kiểm tra, không dùng link trong tin.",
+            "An toàn": "Có thể yên tâm hơn, nhưng vẫn nên đi vào ứng dụng ngân hàng chính thức nếu cần thực hiện giao dịch.",
+        }
+        body = f"{esc(advice)}<br><br><strong>Tóm tắt:</strong> {steps.get(muc, steps['Nghi ngờ'])}"
+    elif q == "done":
+        body = ("1. Gọi ngay hotline in ở mặt sau thẻ để khóa thẻ hoặc tài khoản.<br>"
+                "2. Đổi mật khẩu ngân hàng và các ứng dụng liên quan, bật xác thực hai lớp.<br>"
+                "3. Chụp lại tin nhắn, link, số điện thoại lạ để làm bằng chứng.<br>"
+                "4. Trình báo cơ quan công an gần nhất và báo cho người thân.")
+    elif q == "verify":
+        body = ("• Tự gõ địa chỉ website hoặc mở ứng dụng chính thức của ngân hàng, không bấm link được gửi.<br>"
+                "• Gọi hotline in trên thẻ hoặc đăng trên website chính thức của ngân hàng.<br>"
+                "• Đến quầy giao dịch nếu vẫn còn nghi ngờ.<br>"
+                "• Không gọi lại số điện thoại xuất hiện trong chính tin nhắn đáng ngờ.")
+    else:
+        body = (f"Điểm {diem}/100 do mô hình học máy ước lượng từ nội dung bạn nhập, nên chỉ có giá trị tham khảo. "
+                "Mô hình có thể sai với thủ đoạn mới hoặc nội dung quá ngắn. "
+                "Kết quả không thay thế xác nhận từ ngân hàng.")
+    st.markdown(f'<div class="advice-card">{body}</div>', unsafe_allow_html=True)
 
 
 def render_result(latest: dict) -> None:
@@ -911,20 +1095,28 @@ def render_result(latest: dict) -> None:
     st.markdown('<div class="sub-title">💡 Khuyến nghị hành động an toàn</div>', unsafe_allow_html=True)
     st.markdown(f'<div class="advice-card">{esc(advice)}</div>', unsafe_allow_html=True)
 
+    if muc in ("Nguy hiểm", "Nghi ngờ"):
+        st.markdown(h("""
+            <div class="help-card"><strong>Nếu bạn đã lỡ bấm link, đọc OTP hoặc chuyển tiền:</strong>
+            gọi ngay hotline in ở mặt sau thẻ để khóa thẻ/tài khoản, đổi mật khẩu các ứng dụng liên quan
+            và trình báo cơ quan công an gần nhất.</div>"""), unsafe_allow_html=True)
+
     if muc == "Nguy hiểm":
         email, user = _get_active_user()
         rel_phone = (user or {}).get("relative_phone", "")
         rel_name = (user or {}).get("relative_name", "Người thân")
         if email and user and user.get("auto_alert") and rel_phone:
             st.error(
-                f"🚨 **Đã kích hoạt cảnh báo tự động** tới **{rel_name}** qua SĐT **{rel_phone}** "
-                f"(mức cảnh báo: NGUY HIỂM – {diem}/100)."
+                f"🚨 **Đã ghi nhận cảnh báo (mô phỏng)** cho **{rel_name}** – SĐT **{rel_phone}** "
+                f"(mức NGUY HIỂM – {diem}/100). Bản demo chưa gửi SMS thật."
             )
         else:
             st.warning(
                 "⚠️ Nội dung ở mức **NGUY HIỂM**, nhưng bạn chưa đăng nhập hoặc chưa lưu **SĐT người thân** "
                 "để nhận cảnh báo tự động. Hãy bấm **Đăng nhập / Đăng ký** ở phía trên để cấu hình."
             )
+
+    render_followup(muc, diem, reasons, advice)
 
     kind = TYPE_LABELS_VI.get(latest["loai"], latest["loai"])
     st.markdown(f'<div class="meta">⏱️ Phản hồi: {latest["elapsed_ms"]:.1f} ms · Loại dữ liệu: {kind}</div>',
@@ -962,11 +1154,17 @@ st.markdown(h("""
         <a class="btn-ghost" href="#cach-hoat-dong" target="_self">Xem cách hoạt động</a>
       </div>
       <div class="chips"><span class="chip">Thang điểm 0–100</span><span class="chip">Mic • OCR • Ghi âm</span>
-        <span class="chip">Khuyến nghị hành động</span></div>
+        <span class="chip">Khuyến nghị hành động</span><span class="chip">Nhật ký che số nhạy cảm</span></div>
     </section>
 """), unsafe_allow_html=True)
 
 _render_account_bar()
+
+st.markdown(
+    '<div class="demo-note" role="note">ℹ️ <strong>Bản demo cuộc thi:</strong> cảnh báo người thân đang được mô phỏng '
+    '(chưa gửi SMS thật). Không nhập OTP, mật khẩu hay số tài khoản thật.</div>',
+    unsafe_allow_html=True,
+)
 
 st.markdown(h("""
     <div class="grid3">
@@ -1087,6 +1285,10 @@ with col_left:
         empty_error = check_clicked and not payload_text
         if empty_error:
             st.error("Vui lòng nhập, ghi âm hoặc tải tệp nội dung trước khi phân tích.")
+        elif check_clicked and loai_code == "link" and "." not in payload_text:
+            st.warning("Nội dung chưa giống một đường link (thiếu dấu chấm trong tên miền). Kết quả có thể kém chính xác.")
+        elif check_clicked and loai_code != "link" and len(payload_text) < 15:
+            st.info("Nội dung khá ngắn nên kết quả có thể kém chính xác. Hãy dán đầy đủ nội dung nếu có thể.")
 
 with col_right:
     with st.container(border=True):
@@ -1119,7 +1321,7 @@ alert_rows = _load_alert_rows()
 if alert_rows:
     with st.container(border=True):
         ac1, ac2 = st.columns([4, 1])
-        ac1.markdown('<div class="step-label">🚨 Nhật ký cảnh báo tự động tới người thân</div>', unsafe_allow_html=True)
+        ac1.markdown('<div class="step-label">🚨 Nhật ký cảnh báo người thân (mô phỏng, chưa gửi SMS thật)</div>', unsafe_allow_html=True)
         ac2.button("🧹 Xóa cảnh báo", on_click=_clear_alert_logs, key="clear_alerts_btn", **STRETCH)
         st.dataframe(alert_rows, hide_index=True, **STRETCH)
 
@@ -1133,7 +1335,7 @@ st.markdown(h("""
       <div class="feature"><div class="step-no">1</div><h3>Tiếp nhận & chuyển đổi</h3>
         <p>Nhận SMS, URL, Email, ảnh OCR, tệp ghi âm hoặc mic trực tiếp và chuẩn hóa dữ liệu.</p></div>
       <div class="feature"><div class="step-no">2</div><h3>Chấm điểm & giải thích</h3>
-        <p>Ước lượng xác suất rủi ro trên thang 0–100 qua mô hình học máy và liệt kê lý do kèm khuyến nghị.</p></div>
+        <p>Chấm điểm rủi ro 0–100 từ mô hình học máy, liệt kê lý do và khuyến nghị cách xử lý.</p></div>
       <div class="feature"><div class="step-no">3</div><h3>Khuyến nghị & cảnh báo</h3>
         <p>Đề xuất bước xử lý an toàn và kích hoạt cảnh báo người thân khi phát hiện rủi ro cao.</p></div>
     </div>
@@ -1151,7 +1353,7 @@ with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở
     st.divider()
     st.markdown("#### 2. Cơ sở lý thuyết đánh giá điểm rủi ro (0–100)")
     st.markdown(r"""
-    Quy đổi xác suất dự đoán lớp rủi ro (`predict_proba`) thành điểm **0–100**:
+    Quy đổi xác suất dự đoán lớp rủi ro (`predict_proba`) thành điểm **0–100**. Điểm mô hình được kết hợp với lớp quy tắc nhận diện thủ đoạn lừa đảo tiếng Việt (có chuẩn hóa không dấu); đây chưa phải xác suất đã hiệu chuẩn:
 
     * **Với văn bản/email/OCR/ghi âm:** $\text{Điểm rủi ro} = \text{round}\!\left(P(\text{spam} \mid X_{\text{text}}) \times 100\right)$
     * **Với đường link:** $\text{Điểm rủi ro} = \text{round}\!\left(P(\text{phishing} \mid X_{\text{url}}) \times 100\right)$
@@ -1160,6 +1362,24 @@ with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở
     * **✅ An toàn (`< 40`):** Rủi ro thấp.
     * **⚠️ Nghi ngờ (`40`–`69`):** Cần xác minh qua kênh chính thức.
     * **🚨 Nguy hiểm (`>= 70`):** Rủi ro cao, kích hoạt cảnh báo người thân nếu đã bật.
+    """)
+
+with st.expander("❓ Câu hỏi thường gặp", expanded=False):
+    st.markdown("""
+    **SafeGuard AI có đọc hay lưu thông tin ngân hàng của tôi không?**
+    Không nên nhập thông tin nhạy cảm. Nếu bạn đăng nhập, nhật ký chỉ lưu bản đã che email và dãy số dài.
+
+    **Kết quả "An toàn" có nghĩa là chắc chắn không lừa đảo?**
+    Không. Đây là đánh giá tham khảo từ mô hình, hãy luôn xác minh qua kênh chính thức khi có yêu cầu tiền hoặc OTP.
+
+    **Cảnh báo người thân hoạt động thế nào?**
+    Bản demo chỉ ghi nhận cảnh báo (mô phỏng), chưa gửi SMS thật.
+
+    **Tôi nên dùng loại dữ liệu nào?**
+    Dán tin nhắn hoặc link trực tiếp. Với ảnh chụp màn hình, dùng OCR. Với cuộc gọi, tải tệp ghi âm hoặc dùng mic (Chrome/Edge).
+
+    **Hệ thống có cập nhật thủ đoạn mới tự động không?**
+    Chưa. Bản MVP dùng mô hình đã huấn luyện sẵn và cần huấn luyện lại khi có thủ đoạn mới.
     """)
 
 st.markdown(h("""
@@ -1198,7 +1418,7 @@ st.markdown(h("""
           <p>Chế độ mô hình: """ + ("Mô hình thực" if USE_REAL_MODEL else "Phân tích quy tắc / MVP") + """</p>
         </div>
       </div>
-      <div class="copyright">© 2026 SafeGuard AI · """ + esc(TEAM) + """. Sản phẩm phục vụ mục đích đánh giá và hỗ trợ phòng ngừa rủi ro.</div>
+      <div class="copyright">© 2026 SafeGuard AI · """ + esc(TEAM) + """. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
     </footer>
 """), unsafe_allow_html=True)
 
