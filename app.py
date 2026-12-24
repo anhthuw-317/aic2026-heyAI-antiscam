@@ -109,7 +109,7 @@ PRESS_NEWS_DATA = [
     {
         "source": "VnExpress",
         "title": "Chuyên mục Lừa đảo trực tuyến",
-        "url": "https://vnexpress.net/chu-de/lua-dao-truc-tuyen-2589",
+        "url": "https://vnexpress.net/tag/lua-dao-truc-tuyen-20962",
     },
     {
         "source": "Tuổi Trẻ",
