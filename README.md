@@ -1,98 +1,143 @@
+# 🛡️ SafeGuard AI — Phòng chống lừa đảo ngân hàng
 
-# 🛡️ Trợ lý AI Nhận diện Tin nhắn & Đường link Lừa đảo (AIC 2026 – HEY AI)
+Ứng dụng web bằng **Python và Streamlit** hỗ trợ kiểm tra nội dung SMS/Zalo, Email, URL, hình ảnh OCR và bản ghi âm cuộc gọi. Ứng dụng chấm điểm rủi ro **0–100**, phân loại **An toàn / Nghi ngờ / Nguy hiểm**, giải thích dấu hiệu phát hiện và đề xuất hành động an toàn.
 
-Ứng dụng web MVP được xây dựng bằng **Python** và **Streamlit**, hỗ trợ người dùng cá nhân kiểm tra nhanh nội dung tin nhắn (SMS/Zalo/Email) và đường dẫn (URL) nghi ngờ giả mạo trong lĩnh vực tài chính – ngân hàng tại Việt Nam. Hệ thống trả về điểm rủi ro (`0–100`), mức độ cảnh báo (`An toàn` / `Nghi ngờ` / `Nguy hiểm`), lý do phát hiện và khuyến nghị hành động an toàn.
-
----
-
-## 🎯 Tính năng chính
-
-- **Phân tích đa kênh (`tin_nhan` & `link`):** Hỗ trợ đánh giá đồng thời nội dung tin nhắn văn bản và chuỗi đường dẫn URL.
-- **Tích hợp mô hình Machine Learning thực tế:** Kết nối trực tiếp với hai mô hình đã huấn luyện (`sms_model.pkl`, `url_model.pkl`) cùng bộ trích xuất đặc trưng trong thư mục `AIC 2026/`.
-- **Chấm điểm & phân tầng rủi ro trực quan:** Hiển thị thanh đo điểm rủi ro (`0–100`), nhãn cảnh báo theo màu sắc, danh sách lý do giải thích và khuyến nghị phòng tránh.
-- **Bộ tình huống mẫu tích hợp sẵn:** Cho phép chọn nhanh các kịch bản giả lập (an toàn, nghi ngờ, nguy hiểm) để kiểm thử và trình diễn.
-- **Lịch sử kiểm tra theo phiên:** Lưu lại các lượt tra cứu trong phiên làm việc hiện tại để tiện đối chiếu.
+**Đề tài:** AIC 2026 — HEY AI
+**Ứng dụng demo:** `http://localhost:8501`
 
 ---
 
-## 📂 Cấu trúc thư mục dự án
+## Tính năng chính
+
+- Kiểm tra 5 loại dữ liệu: tin nhắn, đường link, Email, hình ảnh OCR và ghi âm.
+- Ghi âm trực tiếp bằng Web Speech API trong trình duyệt hoặc tải file ghi âm để chuyển thành văn bản.
+- Trích xuất chữ từ ảnh bằng Tesseract OCR.
+- Tích hợp mô hình học máy thực tế cho SMS và URL:
+  - `sms_model.pkl` + `sms_vectorizer.pkl`
+  - `url_model.pkl` + `url_suspicious_tlds.pkl`
+- Đồng hồ điểm rủi ro, mức cảnh báo màu sắc, lý do phát hiện và khuyến nghị xử lý.
+- Chọn kịch bản mẫu An toàn, Nghi ngờ hoặc Nguy hiểm.
+- Bảng tin chiêu trò lừa đảo, liên kết tin tức báo chí và robot đưa ra lời khuyên.
+- Đăng ký/đăng nhập demo, lưu lịch sử kiểm tra và nhật ký cảnh báo.
+- Lưu dữ liệu bằng SQLite khi thư viện và cơ sở dữ liệu khả dụng.
+- Giao diện tiếng Việt, responsive và hỗ trợ chế độ giảm chuyển động.
+
+---
+
+## Cấu trúc thư mục
 
 ```text
 aic2026-nhom3-anti-scam/
 ├── .streamlit/
-│   └── config.toml            # Cấu hình giao diện và chủ đề Streamlit
-├── AIC 2026/                  # Thư mục lõi xử lý dữ liệu và mô hình AI
-│   ├── models/                # Các tệp mô hình & vectorizer đã huấn luyện (.pkl)
+│   └── config.toml
+├── AIC 2026/
+│   ├── data/
+│   ├── models/
 │   │   ├── sms_model.pkl
 │   │   ├── sms_vectorizer.pkl
 │   │   ├── url_model.pkl
 │   │   └── url_suspicious_tlds.pkl
-│   ├── notebooks/             # Các notebook thử nghiệm và phân tích dữ liệu
-│   ├── model.py               # Hàm dự đoán lõi predict(noi_dung, loai) & trích xuất đặc trưng URL
-│   ├── train_sms.py           # Mã nguồn huấn luyện mô hình phân loại tin nhắn
-│   ├── train_url.py           # Mã nguồn huấn luyện mô hình phân loại URL
-│   ├── evaluate_sms.py        # Đánh giá hiệu năng mô hình SMS
-│   ├── evaluate_url.py        # Đánh giá hiệu năng mô hình URL
-│   ├── test_model.py          # Kiểm thử nhanh mô hình lõi
-│   └── requirements.txt       # Danh sách thư viện của phần mô hình
-├── app.py                     # Giao diện người dùng chính (Streamlit)
-├── predictor.py               # Lớp cầu nối chuẩn hóa dữ liệu giữa UI và mô hình lõi
-├── sample_data.py             # Bộ dữ liệu tình huống mẫu giả lập phục vụ demo
-├── requirements.txt           # Danh sách thư viện cài đặt cho toàn bộ ứng dụng
-├── .gitignore                 # Cấu hình loại trừ tệp tạm và môi trường cục bộ
-└── README.md                  # Tài liệu hướng dẫn dự án
-
+│   ├── notebooks/
+│   ├── model.py
+│   ├── train_sms.py
+│   ├── train_url.py
+│   ├── evaluate_sms.py
+│   ├── evaluate_url.py
+│   ├── test_model.py
+│   └── requirements.txt
+├── app.py
+├── predictor.py
+├── sample_data.py
+├── database.py
+├── safeguard.db
+├── requirements.txt
+├── packages.txt
+├── .gitignore
+└── README.md
 ```
 
 ---
 
-## ⚙️ Hướng dẫn cài đặt và chạy ứng dụng
+## Yêu cầu môi trường
 
-### 1. Yêu cầu môi trường
+- Python 3.9 trở lên.
+- `pip`.
+- Tesseract OCR để đọc chữ từ ảnh.
+- FFmpeg để xử lý các định dạng ghi âm không phải `.wav`.
+- Trình duyệt Chrome hoặc Edge để dùng ghi âm trực tiếp bằng Web Speech API.
 
-* Python **3.9** trở lên.
-* Trình quản lý gói `pip`.
+---
 
-### 2. Cài đặt thư viện
+## Cài đặt và chạy
 
-Mở Terminal tại thư mục gốc `aic2026-nhom3-anti-scam/` và chạy:
+### Windows
 
-```bash
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
 pip install -r requirements.txt
-
-```
-
-### 3. Khởi chạy ứng dụng web
-
-```bash
 streamlit run app.py
-
 ```
 
-*(Hoặc `python -m streamlit run app.py` trên Windows.)*
+Hoặc chạy bằng Python:
 
-Sau khi chạy lệnh, trình duyệt sẽ tự động mở giao diện tại địa chỉ `http://localhost:8501`.
+```powershell
+python -m streamlit run app.py
+```
+
+Sau khi khởi động, mở `http://localhost:8501`.
+
+### Cài công cụ hệ thống
+
+Trên Ubuntu/Debian hoặc môi trường triển khai Streamlit Cloud có thể cài qua `packages.txt`:
+
+```text
+tesseract-ocr
+tesseract-ocr-vie
+ffmpeg
+```
+
+Trên Windows cần cài Tesseract và FFmpeg, sau đó đảm bảo các lệnh `tesseract` và `ffmpeg` có trong `PATH`.
 
 ---
 
-## 🔍 Quy trình hoạt động
+## Quy trình hoạt động
 
-1. Người dùng chọn loại nội dung cần kiểm tra (**Tin nhắn** hoặc **Đường link**) trên `app.py` hoặc chọn nhanh một tình huống từ `sample_data.py`.
-2. Giao diện gửi dữ liệu sang hàm `predict(noi_dung, loai)` trong `predictor.py`.
-3. `predictor.py` gọi trực tiếp mô hình lõi trong `AIC 2026/model.py` để tiền xử lý, trích xuất đặc trưng (TF-IDF cho SMS; đặc trưng cấu trúc tên miền & TLD cho URL) và tính xác suất rủi ro.
-4. Kết quả được chuẩn hóa về 4 trường (`diem_rui_ro`, `muc_canh_bao`, `ly_do`, `khuyen_nghi`) và hiển thị trực quan trên giao diện.
-
----
-
-## 🔒 Lưu ý về bảo mật và tuân thủ dữ liệu
-
-* Toàn bộ kịch bản trong `sample_data.py` là **dữ liệu giả lập (synthetic data)** được biên soạn phục vụ mục đích kiểm thử và minh họa.
-* Người dùng **không nhập** mã OTP, mật khẩu, số CCCD, số thẻ ngân hàng hoặc thông tin định danh cá nhân (PII) thật vào hệ thống.
-* Kết quả phân tích mang tính chất cảnh báo tham khảo, hỗ trợ người dùng nâng cao cảnh giác trước các thủ đoạn lừa đảo trực tuyến.
+1. Người dùng chọn tin nhắn, URL, Email, ảnh hoặc ghi âm; có thể dùng kịch bản mẫu.
+2. Với ảnh, ứng dụng dùng OCR để trích xuất chữ. Với ghi âm, ứng dụng dùng SpeechRecognition hoặc mic trình duyệt.
+3. `app.py` chuẩn hóa dữ liệu đầu vào và gọi `predict()` trong `predictor.py`.
+4. `predictor.py` gửi dữ liệu sang mô hình lõi trong `AIC 2026/model.py`:
+   - Văn bản dùng TF-IDF và `sms_model.pkl`.
+   - URL trích xuất đặc trưng tên miền/TLD và dùng `url_model.pkl`.
+5. Điểm rủi ro được chuyển thành mức An toàn, Nghi ngờ hoặc Nguy hiểm.
+6. Kết quả, lý do, khuyến nghị, lịch sử kiểm tra và cảnh báo được hiển thị trên giao diện.
 
 ---
 
-## 👥 Thông tin thực hiện
+## Điểm rủi ro và ngưỡng cảnh báo
 
-* **Đề tài:** Ứng dụng AI hỗ trợ nhận diện tin nhắn và đường link lừa đảo cho người dùng ngân hàng.
-* **Nhóm thực hiện:** HEY AI – Cuộc thi **AIC 2026**.
+- **An toàn:** `0–39`
+- **Nghi ngờ:** `40–69`
+- **Nguy hiểm:** `70–100`
+- Điểm mô hình dựa trên xác suất phân loại; chưa phải xác suất hiệu chuẩn.
+- Kết quả là cảnh báo hỗ trợ, không thay thế xác nhận từ ngân hàng hoặc cơ quan chức năng.
+
+---
+
+## Lưu ý bảo mật và dữ liệu
+
+- Không nhập OTP, mật khẩu, số CCCD, số thẻ hoặc số tài khoản thật.
+- Kịch bản trong `sample_data.py` là dữ liệu giả lập.
+- Nội dung nhạy cảm trong nhật ký được che trước khi lưu.
+- Cảnh báo người thân là tính năng mô phỏng và chưa gửi SMS thật.
+- Model và dữ liệu cảnh báo hiện là phiên bản cục bộ; chưa có feed cảnh báo thời gian thực.
+- Đừng truy cập trực tiếp link đáng ngờ. Hãy xác minh qua ứng dụng, website hoặc hotline chính thức.
+
+---
+
+## Thông tin thực hiện
+
+- **Đề tài:** AI hỗ trợ nhận diện tin nhắn và đường link lừa đảo cho người dùng ngân hàng.
+- **Nhóm:** HEY AI.
+- **Cuộc thi:** AIC 2026.
