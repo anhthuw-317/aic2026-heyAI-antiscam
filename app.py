@@ -13,6 +13,7 @@ import html
 import hashlib
 import hmac
 import io
+import json
 import logging
 import os
 import re
@@ -36,7 +37,7 @@ st.set_page_config(
     page_title="SafeGuard AI | Phòng chống lừa đảo ngân hàng – AIC 2026",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="collapsed",
+    initial_sidebar_state="expanded",
 )
 
 TEAM = "HEY AI – AIC 2026"
@@ -76,6 +77,63 @@ LEVELS = {
     "An toàn": dict(cls="safe", icon="✅", color="#059669", headline="AN TOÀN",
                     sub="Chưa ghi nhận dấu hiệu lừa đảo rõ rệt từ nội dung được kiểm tra."),
 }
+
+SCAM_NEWS_DATA = [
+    {
+        "type": "danger",
+        "title": "Giả mạo SMS ngân hàng báo khóa thẻ",
+        "summary": "Tin nhắn báo tài khoản gặp sự cố và đính kèm đường dẫn giả mạo để đánh cắp mật khẩu, mã OTP.",
+        "advice": "Không bấm link trong SMS. Gọi tổng đài chính thức in trên mặt sau thẻ.",
+    },
+    {
+        "type": "danger",
+        "title": "Lừa đảo chiếm đoạt mã xác thực OTP",
+        "summary": "Đối tượng giả danh nhân viên ngân hàng hoặc công an yêu cầu đọc mã OTP để hủy giao dịch hoặc hoàn tiền.",
+        "advice": "Tuyệt đối không cung cấp mã OTP cho bất kỳ ai.",
+    },
+    {
+        "type": "warning",
+        "title": "Link rút gọn giả mạo trang đăng nhập",
+        "summary": "Website giả có giao diện giống ngân hàng thật nhưng dùng tên miền lạ hoặc link rút gọn.",
+        "advice": "Kiểm tra kỹ địa chỉ URL trước khi nhập thông tin đăng nhập.",
+    },
+    {
+        "type": "warning",
+        "title": "Thúc ép xử lý gấp trong 15 phút",
+        "summary": "Tạo tâm lý hoang mang bằng lời đe dọa khóa tài khoản hoặc phạt tiền nếu không làm theo ngay.",
+        "advice": "Chậm một nhịp, giữ bình tĩnh và xác minh qua kênh chính thống.",
+    },
+]
+
+PRESS_NEWS_DATA = [
+    {
+        "source": "VnExpress",
+        "title": "Chuyên mục Lừa đảo trực tuyến",
+        "url": "https://vnexpress.net/chu-de/lua-dao-truc-tuyen-2589",
+    },
+    {
+        "source": "Tuổi Trẻ",
+        "title": "Tin tức Lừa đảo trực tuyến",
+        "url": "https://tuoitre.vn/lua-dao-truc-tuyen.html",
+    },
+    {
+        "source": "Lao Động",
+        "title": "Chuyên mục Lừa đảo qua mạng",
+        "url": "https://laodong.vn/tags/lua-dao-qua-mang-85957.ldo",
+    },
+    {
+        "source": "Dân Trí",
+        "title": "Kết quả tìm kiếm: lừa đảo ngân hàng",
+        "url": "https://dantri.com.vn/tim-kiem/l%E1%BB%ABa+%C4%91%E1%BA%A3o+ng%C3%A2n+h%C3%A0ng.htm",
+    },
+]
+
+ROBOT_QUOTES = [
+    "Đừng bấm vào link lạ gửi qua SMS hoặc Zalo!",
+    "Tuyệt đối không chia sẻ mã OTP cho bất kỳ ai!",
+    "Chậm một nhịp, kiểm tra kỹ trước khi chuyển tiền!",
+    "Ngân hàng không bao giờ hỏi mật khẩu qua điện thoại!",
+]
 
 URL_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"']+", re.I)
 
@@ -211,7 +269,7 @@ def render_live_mic_widget() -> None:
         <div style="font-family: Inter, sans-serif; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:12px; padding:10px 12px;">
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <button id="micStartBtn" type="button" onclick="startDictation()"
-              style="background:#0B3A6F; color:#fff; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
+              style="background:#1D4ED8; color:#fff; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
               🎤 Bắt đầu nói (Mic)
             </button>
             <button id="micStopBtn" type="button" onclick="stopDictation()" disabled
@@ -219,7 +277,7 @@ def render_live_mic_widget() -> None:
               ⏹ Dừng
             </button>
             <button id="micCopyBtn" type="button" onclick="copyTranscript()"
-              style="background:#FFFFFF; color:#0B3A6F; border:1px solid #0B3A6F; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
+              style="background:#FFFFFF; color:#1D4ED8; border:1px solid #1D4ED8; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
               📋 Copy nội dung
             </button>
             <span id="micStatus" style="font-size:12px; color:#475569;">Hỗ trợ Chrome/Edge (vi-VN)</span>
@@ -294,23 +352,104 @@ def render_live_mic_widget() -> None:
 # ───────────────────────── 2. GIAO DIỆN (CSS) ─────────────────────────
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@600;700;800&family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
 
 :root{
-  --primary:#0B3A6F; --primary-600:#14509A; --secondary:#0E7490; --accent:#F59E0B;
-  --bg:#F5F7FB; --surface:#FFFFFF; --border:#E2E8F0; --text:#0F172A; --muted:#475569;
+  --primary:#1D4ED8; --primary-600:#2563EB; --secondary:#2563EB; --accent:#F59E0B;
+  --bg:#F5F9FF; --surface:#FFFFFF; --border:rgba(59,130,246,.18); --text:#0F1F3D; --muted:#475569;
   --danger:#DC2626; --warning:#D97706; --safe:#059669;
   --radius:16px; --shadow:0 4px 16px rgba(15,23,42,.06);
+  --font-display:'Space Grotesk','Plus Jakarta Sans','Be Vietnam Pro',system-ui,sans-serif;
+  --font-body:'Plus Jakarta Sans','Be Vietnam Pro',system-ui,-apple-system,sans-serif;
+  --bg-canvas:#F5F9FF;
+  --surface-card:rgba(255,255,255,.96);
+  --ink-primary:#0F1F3D;
+  --ink-secondary:#475569;
+  --border-subtle:rgba(59,130,246,.16);
+  --accent-purple:#2563EB;
+  --accent-orange:#f59e0b;
   color-scheme: light;
 }
+body{
+  background:linear-gradient(135deg,#F5F9FF 0%,#EAF3FF 50%,#FFFFFF 100%);
+  color:var(--ink-primary);
+  font-family:var(--font-body);
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  text-rendering:optimizeLegibility;
+}
+h1,h2,h3,.font-display{font-family:var(--font-display);letter-spacing:-.025em}
+
+@keyframes softAurora{
+  0%,100%{transform:translate(0,0) scale(1);opacity:.45}
+  50%{transform:translate(20px,-16px) scale(1.06);opacity:.72}
+}
+@keyframes robotFloatSmooth{
+  0%,100%{transform:translateY(0) rotate(-1deg)}
+  50%{transform:translateY(-12px) rotate(1.2deg)}
+}
+@keyframes robotWaveSmooth{
+  0%,100%{transform:rotate(0deg)}
+  20%{transform:rotate(-20deg)}
+  45%{transform:rotate(8deg)}
+  70%{transform:rotate(-14deg)}
+}
+@keyframes robotHeadTilt{
+  0%,100%{transform:rotate(0deg)}
+  50%{transform:rotate(2.5deg)}
+}
+@keyframes eyeBlinkSmooth{
+  0%,90%,100%{opacity:1}
+  94%,96%{opacity:.12}
+}
+@keyframes haloSpin{
+  0%{transform:rotate(0deg)}
+  100%{transform:rotate(360deg)}
+}
+@keyframes marqueeHorizontal{
+  0%{transform:translateX(0)}
+  100%{transform:translateX(-50%)}
+}
+@keyframes bubbleBreath{
+  0%,100%{transform:translateY(0)}
+  50%{transform:translateY(-4px)}
+}
+.aurora-soft{animation:softAurora 10s ease-in-out infinite}
+.robot-float-smooth{animation:robotFloatSmooth 4s cubic-bezier(.45,.05,.55,.95) infinite;will-change:transform}
+.robot-wave-smooth{transform-origin:54px 124px;animation:robotWaveSmooth 2.6s ease-in-out infinite}
+.robot-head-tilt{transform-origin:100px 98px;animation:robotHeadTilt 5s ease-in-out infinite}
+.robot-eye-smooth{animation:eyeBlinkSmooth 4.6s ease-in-out infinite}
+.robot-halo-spin{transform-origin:100px 104px;animation:haloSpin 18s linear infinite}
+.bubble-breath{animation:bubbleBreath 3.5s ease-in-out infinite}
+.sg-card{
+  background:var(--surface-card);
+  border:1px solid var(--border-subtle);
+  box-shadow:0 18px 45px -18px rgba(29,78,216,.18),0 4px 14px -4px rgba(29,78,216,.06);
+}
+.mobile-marquee{display:flex;width:max-content;animation:marqueeHorizontal 26s linear infinite}
+.mobile-marquee:hover{animation-play-state:paused}
+.custom-ticker-scroll::-webkit-scrollbar{width:4px}
+.custom-ticker-scroll::-webkit-scrollbar-track{background:transparent}
+.custom-ticker-scroll::-webkit-scrollbar-thumb{background:rgba(59,130,246,.28);border-radius:9999px}
+.news-panel{background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:20px;padding:1.1rem;box-shadow:var(--shadow)}
+.news-panel h3{margin:0 0 .8rem;color:var(--ink-primary)}
+.news-card{border:1px solid var(--border-subtle);background:#F8FBFF;border-radius:14px;padding:.8rem;margin-bottom:.6rem}
+.news-card.danger{border-left:4px solid var(--danger)}
+.news-card.warning{border-left:4px solid var(--accent-orange)}
+.news-card strong{display:block;color:var(--ink-primary);font-size:.9rem;margin-bottom:.25rem}
+.news-card p{color:var(--ink-secondary)!important;font-size:.82rem;margin:.15rem 0}
+.news-card a{color:#1D4ED8!important;text-decoration:none!important}
+.robot-panel{min-height:210px;border-radius:20px;padding:1rem;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.robot-bubble{max-width:260px;margin-bottom:.6rem;padding:.65rem 1rem;border-radius:16px;background:#1D4ED8;color:#fff!important;text-align:center;font-size:.82rem;font-weight:700}
+
 html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
 
-#MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"],
+#MainMenu, footer, [data-testid="stToolbarActions"], [data-testid="stAppDeployButton"], [data-testid="stMainMenu"],
 [data-testid="stDecoration"], [data-testid="stHeaderActionElements"]{display:none !important}
 
-.stApp{background:var(--bg); color:var(--text)}
+.stApp{background:linear-gradient(135deg,var(--bg-canvas) 0%,#EAF3FF 50%,#FFFFFF 100%);color:var(--ink-primary)}
 .stApp p,.stApp label,.stApp li,.stApp textarea,.stApp input,.stApp button,
-.stApp [data-testid="stMarkdownContainer"]{font-family:'Inter',-apple-system,sans-serif}
+.stApp [data-testid="stMarkdownContainer"]{font-family:var(--font-body)}
 .stApp p,.stApp li{line-height:1.6}
 .block-container{max-width:1200px; padding:5.5rem 1.25rem 2rem}
 
@@ -325,9 +464,9 @@ html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
 .nav-links a,.menu a{color:var(--muted) !important; font-weight:500; text-decoration:none !important; transition:color .2s}
 .nav-links a:hover,.menu a:hover{color:var(--primary) !important}
 .topbar-right{display:flex; align-items:center; gap:.75rem}
-.cta{background:var(--accent); color:#0B1F3A !important; font-weight:700; padding:.55rem 1.1rem;
+.cta{background:var(--primary); color:#fff !important; font-weight:700; padding:.55rem 1.1rem;
   border-radius:999px; text-decoration:none !important; transition:transform .2s, box-shadow .2s}
-.cta:hover{transform:translateY(-1px); box-shadow:0 6px 14px rgba(245,158,11,.35)}
+.cta:hover{transform:translateY(-1px); box-shadow:0 6px 14px rgba(29,78,216,.3)}
 .nav-mobile{display:none; position:relative}
 .nav-mobile summary{list-style:none; cursor:pointer; font-size:1.4rem; color:var(--primary); padding:0 .3rem}
 .nav-mobile summary::-webkit-details-marker{display:none}
@@ -335,19 +474,23 @@ html, [data-testid="stMain"], section.main{scroll-behavior:smooth}
   border-radius:12px; box-shadow:var(--shadow); padding:.5rem; display:flex; flex-direction:column}
 .menu a{padding:.6rem .75rem; border-radius:8px}
 
-.hero{background:linear-gradient(125deg,#071937 0%,#0B3A6F 55%,#14509A 100%); border-radius:20px;
-  padding:2.2rem 2.2rem 2rem; box-shadow:0 14px 34px rgba(7,25,55,.2); margin-bottom:1.25rem}
-.hero-badge{display:inline-block; background:rgba(56,189,248,.16); border:1px solid rgba(125,211,252,.45);
-  color:#BAE6FD !important; font-size:.78rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
-  padding:.3rem .8rem; border-radius:999px; margin-bottom:.8rem}
-.hero h1{color:#fff !important; font:800 2.1rem/1.2 'Be Vietnam Pro',sans-serif; margin:0 0 .6rem; padding:0}
-.hero p{color:#CBD5E1 !important; font-size:1.05rem; max-width:720px; margin:0 0 1.2rem}
+.hero{background:rgba(255,255,255,.96); border:1px solid var(--border); border-radius:28px; padding:2.2rem 2.4rem;
+  margin-bottom:1.25rem; box-shadow:0 18px 45px -18px rgba(29,78,216,.22),0 4px 14px -4px rgba(29,78,216,.08)}
+.hero-badge{display:inline-block; background:#EFF6FF; border:1px solid rgba(59,130,246,.25); color:#1D4ED8 !important;
+  font-size:.8rem; font-weight:700; padding:.3rem .85rem; border-radius:999px; margin-bottom:.9rem}
+.hero .brand{font:700 3.2rem/1.05 var(--font-display); letter-spacing:-.03em; margin:0 0 .7rem; padding:0;
+  background:linear-gradient(90deg,#1D4ED8,#0284C7 60%,#0EA5E9); -webkit-background-clip:text; background-clip:text;
+  -webkit-text-fill-color:transparent; color:#1D4ED8}
+.hero p{color:var(--muted) !important; font-size:1.08rem; max-width:680px; margin:0 0 1.3rem}
 .hero-actions{display:flex; flex-wrap:wrap; gap:.7rem; margin-bottom:1.1rem}
-.btn-ghost{border:1px solid rgba(255,255,255,.4); color:#fff !important; padding:.55rem 1.1rem; border-radius:999px;
+.hero .cta{background:linear-gradient(135deg,#1D4ED8,#2563EB 55%,#0EA5E9); color:#fff !important; border-radius:14px;
+  padding:.7rem 1.4rem; box-shadow:0 10px 22px -8px rgba(29,78,216,.5)}
+.btn-ghost{border:1px solid rgba(37,99,235,.4); color:#1D4ED8 !important; padding:.65rem 1.2rem; border-radius:14px;
   text-decoration:none !important; font-weight:600; transition:background .2s}
-.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.btn-ghost:hover{background:#EFF6FF}
 .chips{display:flex; flex-wrap:wrap; gap:.5rem}
-.chip{background:rgba(255,255,255,.1); color:#E2E8F0 !important; font-size:.85rem; padding:.3rem .75rem; border-radius:999px}
+.chip{background:#EFF6FF; color:#1D4ED8 !important; font-size:.85rem; font-weight:500; padding:.3rem .75rem; border-radius:999px}
+@media (max-width:760px){.hero{padding:1.5rem 1.2rem} .hero .brand{font-size:2.3rem}}
 
 .grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:1rem; margin:0 0 1.6rem}
 .feature{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius);
@@ -409,7 +552,7 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
   background:#F8FAFC; color:var(--muted)}
 .empty-state h4{color:var(--text); margin:.5rem 0 .35rem}
 
-.site-footer{margin-top:2.2rem; background:#071937; color:#CBD5E1; border-radius:20px; padding:1.8rem 2rem}
+.site-footer{margin-top:2.2rem; background:#0B3A75; color:#CBD5E1; border-radius:20px; padding:1.8rem 2rem}
 .footer-grid{display:grid; grid-template-columns:1.6fr 1fr 1.2fr; gap:1.5rem}
 .site-footer h4{color:#fff !important; font:700 1rem 'Be Vietnam Pro',sans-serif; margin:0 0 .6rem; padding:0}
 .site-footer p,.site-footer a,.site-footer li{color:#CBD5E1 !important; font-size:.92rem; margin:.15rem 0}
@@ -427,15 +570,81 @@ div[data-baseweb="textarea"], div[data-baseweb="select"] > div{border-radius:12p
   .block-container{padding-top:5rem}
 }
 a:focus-visible,summary:focus-visible,.cta:focus-visible,.btn-ghost:focus-visible{outline:3px solid var(--accent); outline-offset:3px; border-radius:8px}
-[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"]{display:none !important}
 .demo-note{background:#FFF7E6; border:1px solid #FCD9A0; color:#7A4B00; border-radius:12px; padding:.65rem .95rem;
   font-size:.9rem; margin:.2rem 0 1rem}
 .help-card{background:#FFF1F2; border:1px solid #FECDD3; border-radius:12px; padding:.9rem 1.1rem; color:#7F1D1D;
   font-size:.95rem; line-height:1.55; margin-top:.7rem}
 @media (prefers-reduced-motion:reduce){*{transition:none !important; scroll-behavior:auto !important}}
+
+header[data-testid="stHeader"]{background:transparent !important; height:0 !important; min-height:0 !important}
+[data-testid="stSidebarCollapsedControl"]{position:fixed; top:.8rem; left:.6rem; z-index:1100}
+[data-testid="stSidebar"]{background:rgba(255,255,255,.94); border-right:1px solid var(--border)}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"],[data-testid="stSidebar"] > div:first-child{padding-top:4.4rem}
+@media (min-width:900px){[data-testid="stSidebar"]{min-width:330px !important; max-width:340px !important}}
+@media (max-width:900px){.topbar-inner{padding-left:3.2rem}}
+.side-title{display:flex; align-items:center; gap:.6rem; font:700 .82rem var(--font-display); letter-spacing:.14em; color:var(--primary); margin:.2rem 0 .6rem}
+.side-dot{width:.6rem; height:.6rem; border-radius:50%; background:#0284C7; display:inline-block}
+.hero{display:grid; grid-template-columns:1.25fr .75fr; gap:1rem; align-items:center}
+.hero-art{display:flex; flex-direction:column; align-items:center; gap:.7rem}
+.bubble{position:relative; background:#1D4ED8; color:#fff; font-weight:600; font-size:.95rem; line-height:1.35; text-align:center;
+  padding:.8rem 1.1rem; border-radius:16px; max-width:250px; box-shadow:0 10px 24px -10px rgba(29,78,216,.6)}
+.bubble::after{content:""; position:absolute; left:50%; bottom:-8px; width:16px; height:16px; background:#1D4ED8;
+  transform:translateX(-50%) rotate(45deg); border-radius:3px}
+.robot{width:230px; max-width:100%; height:auto; animation:robotFloat 4s ease-in-out infinite}
+.robot .halo{transform-origin:120px 130px; animation:haloSpin 22s linear infinite}
+.robot .eyes{animation:eyeBlink 4.6s ease-in-out infinite}
+@keyframes robotFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes haloSpin{to{transform:rotate(360deg)}}
+@keyframes eyeBlink{0%,90%,100%{opacity:1}94%,96%{opacity:.15}}
+@media (prefers-reduced-motion:reduce){.robot,.robot .halo,.robot .eyes{animation:none !important}}
+@media (max-width:760px){.hero{grid-template-columns:1fr} .hero-art{order:-1}}
+/* Thanh trên cùng cao cố định, cột trái nằm bên dưới để không che logo */
+.topbar{height:4rem}
+.topbar-inner{height:100%; box-sizing:border-box; padding-left:3.5rem}
+[data-testid="stSidebar"]{top:4rem !important; height:calc(100dvh - 4rem) !important}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"],[data-testid="stSidebar"] > div:first-child{padding-top:0}
+/* Khi đóng, không giữ chiều rộng tối thiểu */
+[data-testid="stSidebar"][aria-expanded="false"],[data-testid="stSidebar"][data-collapsed="true"]{min-width:0 !important; max-width:0 !important}
+/* Nút đóng luôn hiện, nút mở nằm ở góc trái thanh trên */
+[data-testid="stSidebarCollapseButton"]{visibility:visible !important; display:inline-flex !important}
+[data-testid="stExpandSidebarButton"],[data-testid="stSidebarCollapsedControl"],[data-testid="collapsedControl"]{
+  position:fixed !important; top:.9rem; left:.6rem; z-index:1000001; visibility:visible !important}
+@media (max-width:480px){.topbar-inner{gap:.5rem; padding-right:.6rem} .topbar .brand{font-size:.95rem; white-space:nowrap}
+  .topbar .cta{font-size:.8rem; padding:.4rem .7rem; white-space:nowrap}}
+.stTabs [data-baseweb="tab-highlight"]{background:var(--primary) !important}
+.stTabs [aria-selected="true"], .stTabs [aria-selected="true"] p{color:var(--primary) !important}
+.robot{cursor:pointer}
+.robot:focus-visible{outline:3px solid var(--accent); border-radius:16px}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
+
+
+def render_safety_news() -> None:
+    """Bảng tin cảnh báo hiển thị ở cột trái."""
+    with st.sidebar:
+        st.markdown('<div class="side-title"><span class="side-dot"></span>BẢNG TIN CẢNH BÁO</div>', unsafe_allow_html=True)
+        news_tab, press_tab = st.tabs(["Chiêu trò", "Báo chí"])
+
+        with news_tab:
+            for item in SCAM_NEWS_DATA:
+                st.markdown(h(f"""
+                    <div class="news-card {esc(item['type'])}">
+                      <strong>{esc(item['title'])}</strong>
+                      <p>{esc(item['summary'])}</p>
+                      <p><b>Khuyến nghị:</b> {esc(item['advice'])}</p>
+                    </div>
+                """), unsafe_allow_html=True)
+
+        with press_tab:
+            st.caption("Liên kết mở chuyên mục của từng báo để bạn đọc các tin mới nhất.")
+            for item in PRESS_NEWS_DATA:
+                st.markdown(h(f"""
+                    <div class="news-card">
+                      <strong>{esc(item['source'])}</strong>
+                      <p><a href="{esc(item['url'])}" target="_blank" rel="noopener noreferrer">{esc(item['title'])}</a></p>
+                    </div>
+                """), unsafe_allow_html=True)
 
 
 # ───────────────────────── 3. TRẠNG THÁI PHIÊN & CƠ SỞ DỮ LIỆU ─────────────────────────
@@ -1145,20 +1354,65 @@ st.markdown(h("""
       </div>
     </div></header>
     <section class="hero">
-      <div class="hero-badge">AIC 2026 • HEY AI</div>
-      <h1>Trợ lý AI nhận diện tin nhắn, email, ảnh, ghi âm & đường link lừa đảo</h1>
-      <p>Chấm điểm rủi ro 0–100, hỗ trợ nhập bằng mic/OCR/tệp ghi âm, chỉ ra dấu hiệu bất thường và đưa ra
-         khuyến nghị hành động rõ ràng cho khách hàng ngân hàng.</p>
-      <div class="hero-actions">
-        <a class="cta" href="#cong-cu" target="_self">🔍 Bắt đầu kiểm tra</a>
-        <a class="btn-ghost" href="#cach-hoat-dong" target="_self">Xem cách hoạt động</a>
+      <div>
+        <div class="hero-badge">✨ Đội HEY AI · ĐH Ngân hàng TP.HCM</div>
+        <h1 class="brand">SafeGuard AI</h1>
+        <p>Trợ lý AI nhận diện tin nhắn SMS, email, ảnh, ghi âm và đường link có dấu hiệu lừa đảo ngân hàng.
+           Kiểm tra nhanh, bảo vệ bạn ngay hôm nay.</p>
+        <div class="hero-actions"><a class="cta" href="#cong-cu" target="_self">Kiểm tra ngay</a></div>
       </div>
-      <div class="chips"><span class="chip">Thang điểm 0–100</span><span class="chip">Mic • OCR • Ghi âm</span>
-        <span class="chip">Khuyến nghị hành động</span><span class="chip">Nhật ký che số nhạy cảm</span></div>
+      <div class="hero-art">
+        <div class="bubble" aria-live="polite">Đừng bấm vào link lạ gửi qua SMS hoặc Zalo!</div>
+        <svg class="robot" viewBox="0 0 240 250" role="button" tabindex="0" aria-label="Bấm vào robot để xem cảnh báo khác">
+        <defs><linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DBEAFE"/></linearGradient></defs>
+        <circle class="halo" cx="120" cy="130" r="104" fill="none" stroke="#93C5FD" stroke-width="2" stroke-dasharray="6 8"/>
+        <line x1="120" y1="40" x2="120" y2="58" stroke="#60A5FA" stroke-width="3"/><circle cx="120" cy="34" r="8" fill="#FBBF24"/>
+        <rect x="56" y="86" width="12" height="30" rx="6" fill="#60A5FA"/><rect x="172" y="86" width="12" height="30" rx="6" fill="#60A5FA"/>
+        <rect x="62" y="58" width="116" height="84" rx="38" fill="url(#rb)" stroke="#93C5FD" stroke-width="3"/>
+        <rect x="76" y="72" width="88" height="56" rx="26" fill="#0B1F3F"/>
+        <g class="eyes"><circle cx="104" cy="98" r="11" fill="#38BDF8"/><circle cx="136" cy="98" r="11" fill="#38BDF8"/><circle cx="101" cy="94" r="3.5" fill="#fff"/><circle cx="133" cy="94" r="3.5" fill="#fff"/></g>
+        <path d="M108 114 Q120 124 132 114" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+        <rect x="86" y="148" width="68" height="62" rx="28" fill="url(#rb)" stroke="#93C5FD" stroke-width="3"/>
+        <circle cx="120" cy="179" r="13" fill="#0B1F3F"/><circle cx="120" cy="179" r="6" fill="#FBBF24"/>
+        <path d="M176 152 L204 162 V184 C204 202 192 214 176 221 C160 214 148 202 148 184 V162 Z" fill="#2563EB" stroke="#FBBF24" stroke-width="3"/>
+        <path d="M163 186 l9 9 l17 -19" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      </div>
     </section>
 """), unsafe_allow_html=True)
 
+def enable_robot_click() -> None:
+    """Đổi câu cảnh báo mỗi lần bấm vào robot (chạy trên trình duyệt, không tải lại trang)."""
+    components.html(
+        """
+        <script>
+          const quotes = __QUOTES__;
+          const doc = window.parent.document;
+          function next(e) {
+            if (!e.target.closest(".robot")) return;
+            if (e.type === "keydown") {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault();
+            }
+            const bubble = doc.querySelector(".hero-art .bubble");
+            const i = quotes.indexOf(bubble.textContent.trim());
+            bubble.textContent = quotes[(i + 1) % quotes.length];
+          }
+          doc.addEventListener("click", next);
+          doc.addEventListener("keydown", next);
+          window.addEventListener("pagehide", () => {
+            doc.removeEventListener("click", next);
+            doc.removeEventListener("keydown", next);
+          });
+        </script>
+        """.replace("__QUOTES__", json.dumps(ROBOT_QUOTES, ensure_ascii=False)),
+        height=0,
+    )
+
+
 _render_account_bar()
+
+enable_robot_click()
 
 st.markdown(
     '<div class="demo-note" role="note">ℹ️ <strong>Bản demo cuộc thi:</strong> cảnh báo người thân đang được mô phỏng '
@@ -1177,11 +1431,13 @@ st.markdown(h("""
     </div>
 """), unsafe_allow_html=True)
 
+render_safety_news()
+
 # ───────────────────────── 6. CÔNG CỤ CHÍNH ─────────────────────────
 st.markdown(h("""
     <div class="section-head" id="cong-cu">
-      <h2>Kiểm tra nội dung đáng ngờ</h2>
-      <p>Chọn kịch bản mẫu, ghi âm/tải tệp hoặc dán nội dung của bạn, sau đó bấm phân tích.</p>
+      <h2>🔍 Kiểm tra rủi ro nhanh</h2>
+      <p>Chọn loại nội dung, dán nội dung hoặc tải tệp cần kiểm tra, sau đó bấm phân tích.</p>
     </div>
 """), unsafe_allow_html=True)
 
@@ -1362,6 +1618,12 @@ with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở
     * **✅ An toàn (`< 40`):** Rủi ro thấp.
     * **⚠️ Nghi ngờ (`40`–`69`):** Cần xác minh qua kênh chính thức.
     * **🚨 Nguy hiểm (`>= 70`):** Rủi ro cao, kích hoạt cảnh báo người thân nếu đã bật.
+
+    **Căn cứ chọn ngưỡng:**
+    * **Thang chuẩn tham chiếu:** hệ thống chấm điểm mức độ nghiêm trọng CVSS (FIRST.Org, được NVD của Hoa Kỳ áp dụng) chia thang 0–10 thành các dải *Thấp* (dưới 4,0), *Trung bình* (4,0–6,9) và *Cao* (từ 7,0). Nhân với 10, các dải này trùng với ngưỡng 40 và 70 của SafeGuard AI. Đây là cách chia thang theo quy ước, không phải bằng chứng về độ chính xác của mô hình.
+    * **Ưu tiên khác nhau ở mỗi ngưỡng:** ngưỡng 40 thấp hơn điểm cắt nhị phân 50 để hạn chế bỏ sót tin lừa đảo; ngưỡng 70 cao hơn để chỉ cảnh báo người thân khi mô hình khá chắc chắn, hạn chế báo nhầm.
+    * **Kiểm chứng bằng dữ liệu:** ngưỡng được đối chiếu với precision và recall trên tập kiểm thử của nhóm.
+    * **Nguồn:** NIST National Vulnerability Database, *Vulnerability Metrics* (nvd.nist.gov/vuln-metrics/cvss).
     """)
 
 with st.expander("❓ Câu hỏi thường gặp", expanded=False):
@@ -1395,31 +1657,6 @@ st.markdown(h("""
       <div class="feature"><div class="feature-icon">🏦</div><h3>Xác minh qua kênh chính thức</h3>
         <p>Khi nghi ngờ, hãy liên hệ hotline hoặc ứng dụng chính thức của ngân hàng để đối chiếu.</p></div>
     </div>
-
-    <footer class="site-footer">
-      <div class="footer-grid">
-        <div>
-          <h4>🛡️ SafeGuard AI</h4>
-          <p>Giải pháp hỗ trợ nhận diện tin nhắn và đường link lừa đảo ngân hàng cho người dùng phổ thông.</p>
-          <p>Đội thi: <strong>""" + esc(TEAM) + """</strong></p>
-        </div>
-        <div>
-          <h4>Điều hướng nhanh</h4>
-          <ul>
-            <li><a href="#top" target="_self">Đầu trang</a></li>
-            <li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
-            <li><a href="#cach-hoat-dong" target="_self">Cách hoạt động</a></li>
-            <li><a href="#an-toan" target="_self">An toàn dữ liệu</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>Liên hệ hỗ trợ</h4>
-          <p>Email: <a href="mailto:""" + esc(CONTACT) + """">""" + esc(CONTACT) + """</a></p>
-          <p>Chế độ mô hình: """ + ("Mô hình thực" if USE_REAL_MODEL else "Phân tích quy tắc / MVP") + """</p>
-        </div>
-      </div>
-      <div class="copyright">© 2026 SafeGuard AI · """ + esc(TEAM) + """. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
-    </footer>
 """), unsafe_allow_html=True)
 
 # ───────────────────────── 8. CHÂN TRANG ─────────────────────────
@@ -1427,14 +1664,14 @@ st.markdown(h(f"""
     <div class="site-footer" role="contentinfo">
       <div class="footer-grid">
         <div><h4>🛡️ SafeGuard AI</h4>
-          <p>Trợ lý AI hỗ trợ khách hàng nhận diện tin nhắn và đường link lừa đảo ngân hàng.</p></div>
+          <p>Trợ lý AI nhận diện tin nhắn SMS, email, ảnh, ghi âm và đường link lừa đảo ngân hàng.</p></div>
         <div><h4>Liên kết nhanh</h4>
           <ul><li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
               <li><a href="#cach-hoat-dong" target="_self">Cách hoạt động</a></li>
               <li><a href="#an-toan" target="_self">An toàn dữ liệu</a></li></ul></div>
         <div><h4>Liên hệ</h4>
-          <p>{TEAM}<br>Cuộc thi AI Automation Innovation Challenge<br>Email: {CONTACT}</p></div>
+          <p>{esc(TEAM)}<br>Cuộc thi AI Automation Innovation Challenge<br>Email: {esc(CONTACT)}</p></div>
       </div>
-      <div class="copyright">© 2026 {TEAM}. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
+      <div class="copyright">© 2026 SafeGuard AI · {esc(TEAM)}. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
     </div>
 """), unsafe_allow_html=True)
