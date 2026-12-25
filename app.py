@@ -37,6 +37,10 @@ except Exception:  # noqa: BLE001
 # ───────────────────────── 1. CẤU HÌNH CHUNG ─────────────────────────
 # ───────────────────────── ICON (lucide.dev, giấy phép ISC) ─────────────────────────
 LUCIDE = {
+    "chevron-down": '<path d="m6 9 6 6 6-6" />',
+    "shield-alert": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="M12 8v4" /><path d="M12 16h.01" />',
+    "phone-call": '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" /><path d="M14.05 2a9 9 0 0 1 8 7.94" /><path d="M14.05 6A5 5 0 0 1 18 10" />',
+    "message-square-warning": '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M12 7v2" /><path d="M12 13h.01" />',
     "external-link": '<path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />',
     "pencil-line": '<path d="M12 20h9" /><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" /><path d="m15 5 3 3" />',
     "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
@@ -693,7 +697,7 @@ header[data-testid="stHeader"]{background:transparent !important; height:0 !impo
   .topbar .cta{font-size:.8rem; padding:.4rem .7rem; white-space:nowrap}}
 .stTabs [data-baseweb="tab-highlight"]{background:var(--primary) !important}
 .stTabs [aria-selected="true"], .stTabs [aria-selected="true"] p{color:var(--primary) !important}
-.robot{cursor:pointer}
+.robot{cursor:pointer} .robot:focus:not(:focus-visible){outline:none}
 .robot:focus-visible{outline:3px solid var(--accent); border-radius:16px}
 /* ── Tinh chỉnh giao diện ── */
 :root{--line:#E2E8F0; --shadow:0 1px 2px rgba(15,31,61,.05), 0 8px 24px rgba(15,31,61,.05)}
@@ -716,25 +720,123 @@ header[data-testid="stHeader"]{background:transparent !important; height:0 !impo
 [data-testid="stExpander"] details{background:#fff; border-color:var(--line); border-radius:12px}
 [data-testid="stSidebar"]{background:#FFFFFF !important; border-right:1px solid var(--line)}
 .site-footer{border-radius:20px !important}
-/* Bảng tin kiểu báo: chữ rõ, đường kẻ mảnh, không hộp màu */
-.side-title{font-size:1.05rem !important; font-weight:700; letter-spacing:0 !important; text-transform:none; color:#0F1F3D !important}
-.news-list{display:block}
-.news-item, .press-item{border-bottom:1px solid #E2E8F0; padding:.9rem 0}
-.news-item:last-child, .press-item:last-child{border-bottom:0}
-.news-item h5{font-size:.9rem !important; font-weight:600; line-height:1.4; margin:.2rem 0 .3rem; padding:0; color:#0F1F3D}
-.news-item p{font-size:.82rem !important; line-height:1.55; margin:0 !important; color:#475569}
-.news-item p.news-advice{margin-top:.4rem !important; color:#1E293B}
-.news-level{font-size:.72rem; font-weight:600; color:#B45309}
-.news-item.danger .news-level{color:#B91C1C}
-.press-item{display:flex; align-items:center; justify-content:space-between; gap:.75rem;
-  text-decoration:none !important; color:#0F1F3D !important; font-size:.86rem; line-height:1.45}
-.press-item small{display:block; font-size:.72rem; font-weight:600; color:#64748B}
-.press-item:hover span{color:#1D4ED8}
-.press-item img.lc{flex:none}
-/* Ô chọn kịch bản mẫu */
-.st-key-samplebox button{justify-content:space-between; text-align:left; white-space:normal; font-weight:500}
-.st-key-samplebox button p{text-align:left}
-[data-testid="stPopoverBody"]{max-height:22rem; overflow-y:auto}
+/* Bảng tin */
+.board-head{display:flex; align-items:center; gap:.75rem; padding:1rem; border-radius:14px; color:#fff;
+  background:linear-gradient(135deg,#0B1F3F,#1E40AF); box-shadow:0 10px 22px rgba(11,31,63,.22)}
+.board-head strong{display:block; color:#fff; font-size:1rem}
+.board-head small{display:block; color:#BFDBFE; font-size:.74rem; line-height:1.4}
+.board-icon{flex:none; width:2.5rem; height:2.5rem; border-radius:12px; display:grid; place-items:center;
+  background:rgba(255,255,255,.14); font-size:1.15rem}
+[data-testid="stSidebar"] [role="tablist"]{gap:.25rem; background:#F1F5F9; border-radius:12px; padding:.25rem; width:100%}
+[data-testid="stSidebar"] [role="tab"]{flex:1; justify-content:center; border-radius:9px; height:2.1rem; margin:0}
+[data-testid="stSidebar"] [role="tab"][aria-selected="true"]{background:#fff; box-shadow:0 1px 4px rgba(15,31,61,.14)}
+[data-testid="stSidebar"] [data-baseweb="tab-highlight"], [data-testid="stSidebar"] [data-baseweb="tab-border"],
+[data-testid="stSidebar"] .react-aria-SelectionIndicator{display:none !important}
+.case{--tone:#B45309; --soft:#FEF3C7; background:#fff; border:1px solid #E2E8F0; border-radius:12px; margin-bottom:.55rem;
+  transition:border-color .15s, box-shadow .15s}
+.case.danger{--tone:#B91C1C; --soft:#FEE2E2}
+.case:hover, .case[open]{border-color:#BFDBFE; box-shadow:0 6px 18px rgba(15,31,61,.08)}
+.case summary{display:flex; align-items:center; gap:.65rem; padding:.7rem; cursor:pointer; list-style:none}
+.case summary::-webkit-details-marker{display:none}
+.case-icon{flex:none; width:2.2rem; height:2.2rem; border-radius:10px; display:grid; place-items:center; background:var(--soft)}
+.case-title{flex:1; font-size:.84rem; font-weight:600; line-height:1.4; color:#0F1F3D}
+.case-title small{display:block; font-size:.68rem; font-weight:700; color:var(--tone)}
+.case-arrow{flex:none; transition:transform .2s}
+.case[open] .case-arrow{transform:rotate(180deg)}
+.case-body{padding:0 .75rem .75rem}
+.case-body p{font-size:.8rem !important; line-height:1.6; margin:0 !important; color:#475569}
+.case-body p.case-advice{margin-top:.6rem !important; border-left:3px solid #059669; background:#F0FDF4; padding:.5rem .65rem;
+  border-radius:0 8px 8px 0; color:#14532D}
+.case-advice b{display:block; font-size:.72rem}
+.help-box{margin-top:.5rem; padding:.9rem; border-radius:12px; background:#EFF6FF; border:1px solid #BFDBFE}
+.help-box strong{color:#0B1F3F; font-size:.9rem}
+.help-box p{font-size:.78rem !important; margin:.25rem 0 .6rem !important; color:#475569}
+.help-box div{display:flex; gap:.4rem; flex-wrap:wrap}
+.help-box a{background:#fff; border:1px solid #BFDBFE; border-radius:8px; padding:.35rem .6rem; font-size:.76rem;
+  font-weight:700; color:#0B1F3F !important; text-decoration:none !important}
+.press-item{display:flex; align-items:center; gap:.65rem; padding:.7rem; margin-bottom:.55rem; background:#fff;
+  border:1px solid #E2E8F0; border-radius:12px; text-decoration:none !important; color:#0F1F3D !important;
+  font-size:.82rem; line-height:1.4; transition:transform .15s, border-color .15s}
+.press-item:hover{transform:translateX(3px); border-color:#93C5FD}
+.press-badge{flex:none; width:2.2rem; height:2.2rem; border-radius:10px; display:grid; place-items:center;
+  background:#EFF6FF; color:#1D4ED8; font-weight:800}
+.press-text{flex:1}
+.press-text small{display:block; font-size:.68rem; font-weight:700; color:#64748B}
+/* Chân trang toàn chiều ngang */
+.stMainBlockContainer, [data-testid="stMainBlockContainer"]{padding-bottom:0 !important}
+.site-footer{margin:4rem 0 0 !important; padding:2.75rem 0 1.5rem !important; border-radius:0 !important;
+  background:#0B1F3F !important; box-shadow:0 0 0 100vmax #0B1F3F; clip-path:inset(0 -100vmax); color:#CBD5E1}
+.site-footer p, .site-footer li{color:#CBD5E1 !important; font-size:.87rem !important; line-height:1.7}
+.site-footer a{color:#CBD5E1 !important; text-decoration:none !important}
+.site-footer a:hover{color:#fff !important; text-decoration:underline !important}
+.footer-cta{display:flex; flex-wrap:wrap; gap:1rem; align-items:center; justify-content:space-between;
+  padding-bottom:2rem; margin-bottom:2rem; border-bottom:1px solid #223A5E}
+.footer-cta h3{color:#fff !important; font-size:1.35rem; margin:0; padding:0}
+.footer-cta p{margin:.2rem 0 0 !important}
+.site-footer .footer-cta a{background:#fff; color:#0B1F3F !important; font-weight:700; border-radius:10px; padding:.65rem 1.3rem}
+.site-footer .footer-grid{display:grid; grid-template-columns:2fr 1fr 1fr 1.2fr; gap:2rem}
+.footer-logo{display:flex; align-items:center; gap:.6rem; color:#fff; font-weight:800; font-size:1.15rem; margin-bottom:.75rem}
+.footer-logo span{width:2.1rem; height:2.1rem; border-radius:10px; background:#2563EB; display:grid; place-items:center}
+.site-footer h4{color:#fff !important; font-size:.92rem !important; font-weight:700; margin:0 0 .75rem; padding:0}
+.site-footer ul{list-style:none; margin:0; padding:0}
+.site-footer li{margin:0 0 .25rem !important; padding:0 !important}
+.site-footer .copyright{display:flex; flex-wrap:wrap; justify-content:space-between; gap:.5rem;
+  margin-top:2rem; padding-top:1.25rem; border-top:1px solid #223A5E; font-size:.78rem; color:#94A3B8}
+@media (max-width:900px){.site-footer .footer-grid{grid-template-columns:1fr 1fr} .footer-brand{grid-column:1 / -1}}
+/* Thanh cảnh báo chạy ngang */
+.ticker{position:fixed; top:4rem; left:0; right:0; height:2.5rem; z-index:999; display:flex; align-items:center;
+  background:#fff; border-bottom:2px solid #B91C1C; padding:0 1.25rem; box-shadow:0 3px 8px rgba(15,31,61,.06)}
+.ticker-label{flex:none; display:flex; gap:.4rem; align-items:center; padding-right:.9rem; color:#B91C1C; font-weight:800; font-size:.9rem}
+.ticker-window{flex:1; overflow:hidden; white-space:nowrap}
+.ticker-track{display:inline-flex; animation:tickerRun 55s linear infinite}
+.ticker:hover .ticker-track{animation-play-state:paused}
+.ticker-set{display:flex}
+.tick{padding-right:2rem; font-size:.88rem; color:#1E293B}
+.tick::after{content:"•"; color:#B91C1C; margin-left:2rem}
+@keyframes tickerRun{to{transform:translateX(-50%)}}
+[data-testid="stSidebar"]{top:6.5rem !important; height:calc(100dvh - 6.5rem) !important}
+[data-testid="stMainBlockContainer"], .stMainBlockContainer{margin-top:2.5rem}
+html{scroll-padding-top:7rem}
+@media (max-width:600px){.ticker{padding:0 .6rem} .ticker-label span{display:none}}
+/* Robot sinh động */
+.robot{overflow:visible; filter:drop-shadow(0 14px 18px rgba(29,78,216,.22))}
+.robot .arm{transform-origin:90px 172px; animation:wave 2.4s ease-in-out infinite}
+.robot .halo{animation-duration:14s}
+.robot .antenna{animation:blinkLamp 1.2s ease-in-out infinite}
+.robot .eyes{transform-box:fill-box; transform-origin:center; animation:blink 3.6s infinite}
+.robot .look{transition:transform .12s}
+.robot:hover{animation:wiggle .7s ease-in-out infinite}
+.robot.jump{animation:jump .6s ease}
+.bubble.pop{animation:pop .45s ease}
+@keyframes wave{0%,55%,100%{transform:rotate(0)}65%{transform:rotate(18deg)}75%{transform:rotate(-8deg)}85%{transform:rotate(14deg)}}
+@keyframes blinkLamp{50%{opacity:.35}}
+@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes wiggle{25%{transform:rotate(-4deg)}75%{transform:rotate(4deg)}}
+@keyframes jump{30%{transform:translateY(-22px) scale(1.05)}65%{transform:translateY(3px) scale(.97)}}
+@keyframes pop{0%{transform:scale(.8); opacity:.3}60%{transform:scale(1.06)}100%{transform:scale(1)}}
+@media (prefers-reduced-motion:reduce){
+  .robot, .robot *, .bubble{animation:none !important}
+  .ticker-track{animation:none} .ticker-window{overflow-x:auto} .ticker-set[aria-hidden]{display:none}
+}
+/* Nền động: các vệt màu trôi chậm và lưới mờ */
+.stApp{isolation:isolate}
+.stApp::before, .stApp::after{content:""; position:fixed; pointer-events:none; z-index:-1}
+.stApp::before{inset:-20%;
+  background:
+    radial-gradient(circle at 25% 30%, rgba(59,130,246,.34), transparent 28%),
+    radial-gradient(circle at 75% 25%, rgba(56,189,248,.34), transparent 26%),
+    radial-gradient(circle at 60% 75%, rgba(99,102,241,.22), transparent 30%),
+    radial-gradient(circle at 25% 80%, rgba(45,212,191,.24), transparent 24%);
+  animation:aurora 12s ease-in-out infinite alternate}
+.stApp::after{left:-50%; width:200%; bottom:0; height:34vh; opacity:.6;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 200' preserveAspectRatio='none'%3E%3Cpath d='M0 110C100 40 300 180 400 110S700 40 800 110V200H0Z' fill='%233B82F6' fill-opacity='.13'/%3E%3Cpath d='M0 140C150 90 250 190 400 140S650 90 800 140V200H0Z' fill='%230EA5E9' fill-opacity='.13'/%3E%3C/svg%3E") repeat-x 0 bottom / 50% 100%;
+  animation:waveRun 16s linear infinite}
+.st-key-bgfx{position:absolute !important; width:0; height:0; overflow:hidden}
+[data-testid="stAppViewContainer"], [data-testid="stMain"]{background:transparent !important}
+@keyframes aurora{0%{transform:translate(-6%,-3%) scale(1)}50%{transform:translate(5%,4%) scale(1.12) rotate(5deg)}
+  100%{transform:translate(-2%,7%) scale(1.04) rotate(-4deg)}}
+@keyframes waveRun{to{transform:translateX(25%)}}
+@media (prefers-reduced-motion:reduce){.stApp::before, .stApp::after{animation:none}}
 /* Trang đăng nhập / đăng ký */
 .st-key-authpage{max-width:460px; margin:1.5rem auto 3rem}
 .auth-head{text-align:center; margin:.5rem 0}
@@ -753,29 +855,70 @@ header[data-testid="stHeader"]{background:transparent !important; height:0 !impo
 st.markdown(CSS, unsafe_allow_html=True)
 
 
+def news_icon(title: str) -> str:
+    low = title.lower()
+    for word, icon in (("otp", "key-round"), ("link", "link"), ("sms", "message-square-warning")):
+        if word in low:
+            return icon
+    return "triangle-alert"
+
+
+def render_ticker() -> None:
+    """Thanh cảnh báo chạy ngang ngay dưới thanh điều hướng."""
+    items = "".join(
+        f'<span class="tick"><b>{esc(i["title"])}.</b> {esc(i["advice"])}</span>' for i in SCAM_NEWS_DATA
+    )
+    st.markdown(h(f"""
+        <div class="ticker" role="region" aria-label="Cảnh báo mới">
+          <div class="ticker-label">[[siren:#B91C1C]] <span>CẢNH BÁO MỚI:</span></div>
+          <div class="ticker-window"><div class="ticker-track">
+            <div class="ticker-set">{items}</div><div class="ticker-set" aria-hidden="true">{items}</div>
+          </div></div>
+        </div>
+    """), unsafe_allow_html=True)
+
+
 def render_safety_news() -> None:
     """Bảng tin cảnh báo hiển thị ở cột trái."""
     levels = {"danger": "Rủi ro cao", "warning": "Cần cảnh giác"}
     with st.sidebar:
-        st.markdown('<div class="side-title">Cảnh báo lừa đảo</div>', unsafe_allow_html=True)
+        st.markdown(h("""
+            <div class="board-head">
+              <span class="board-icon">[[shield-alert:#FFFFFF]]</span>
+              <div><strong>Trung tâm cảnh báo</strong><small>Chiêu trò lừa đảo ngân hàng cần biết</small></div>
+            </div>
+        """), unsafe_allow_html=True)
         news_tab, press_tab = st.tabs(["Chiêu trò", "Báo chí"])
 
         with news_tab:
             items = "".join(h(f"""
-                <article class="news-item {esc(item['type'])}">
-                  <span class="news-level">{levels.get(item['type'], 'Lưu ý')}</span>
-                  <h5>{esc(item['title'])}</h5>
-                  <p>{esc(item['summary'])}</p>
-                  <p class="news-advice"><b>Nên làm:</b> {esc(item['advice'])}</p>
-                </article>
-            """) for item in SCAM_NEWS_DATA)
+                <details class="case {esc(item['type'])}" {'open' if n == 0 else ''}>
+                  <summary>
+                    <span class="case-icon">[[{news_icon(item['title'])}:{'#B91C1C' if item['type'] == 'danger' else '#B45309'}]]</span>
+                    <span class="case-title"><small>{levels.get(item['type'], 'Lưu ý')}</small>{esc(item['title'])}</span>
+                    <span class="case-arrow">[[chevron-down:#64748B]]</span>
+                  </summary>
+                  <div class="case-body">
+                    <p>{esc(item['summary'])}</p>
+                    <p class="case-advice"><b>Nên làm</b>{esc(item['advice'])}</p>
+                  </div>
+                </details>
+            """) for n, item in enumerate(SCAM_NEWS_DATA))
             st.markdown(f'<div class="news-list">{items}</div>', unsafe_allow_html=True)
+            st.markdown(h("""
+                <div class="help-box">
+                  <strong>Nghi mình vừa bị lừa?</strong>
+                  <p>Gọi ngân hàng để khóa thẻ, tài khoản rồi trình báo công an.</p>
+                  <div><a href="tel:113">[[phone-call:#0B1F3F]] Công an 113</a></div>
+                </div>
+            """), unsafe_allow_html=True)
 
         with press_tab:
             links = "".join(h(f"""
                 <a class="press-item" href="{esc(item['url'])}" target="_blank" rel="noopener noreferrer">
-                  <span><small>{esc(item['source'])}</small>{esc(item['title'])}</span>
-                  [[external-link:#64748B]]
+                  <span class="press-badge">{esc(item['source'][0])}</span>
+                  <span class="press-text"><small>{esc(item['source'])}</small>{esc(item['title'])}</span>
+                  [[external-link:#94A3B8]]
                 </a>
             """) for item in PRESS_NEWS_DATA)
             st.markdown(f'<div class="news-list">{links}</div>', unsafe_allow_html=True)
@@ -1498,6 +1641,77 @@ def render_result(latest: dict) -> None:
                 unsafe_allow_html=True)
 
 
+def render_background() -> None:
+    """Nền mạng lưới điểm chuyển động (vẽ bằng canvas phía sau nội dung)."""
+    with st.container(key="bgfx"):
+        components.html(
+            """
+            <script>
+              const win = window.parent, doc = win.document;
+              doc.getElementById("sg-net")?.remove();
+              const cv = doc.createElement("canvas");
+              cv.id = "sg-net";
+              cv.setAttribute("aria-hidden", "true");
+              cv.style.cssText = "position:fixed;inset:0;width:100vw;height:100vh;z-index:-1;pointer-events:none";
+              doc.querySelector(".stApp").appendChild(cv);
+              const ctx = cv.getContext("2d");
+              const still = win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              let w, h, pts = [], mouse = null, frame = 0, last = 0;
+              function resize() {
+                const r = win.devicePixelRatio || 1;
+                w = win.innerWidth; h = win.innerHeight;
+                cv.width = w * r; cv.height = h * r;
+                ctx.setTransform(r, 0, 0, r, 0, 0);
+                const n = Math.min(110, Math.round(w * h / 13000));
+                pts = Array.from({length: n}, () => ({
+                  x: Math.random() * w, y: Math.random() * h,
+                  vx: (Math.random() - .5) * .7, vy: (Math.random() - .5) * .7,
+                  r: 1.5 + Math.random() * 2
+                }));
+                if (still) draw(0);
+              }
+              function line(a, b, max, alpha) {
+                const d = Math.hypot(a.x - b.x, a.y - b.y);
+                if (d >= max) return;
+                ctx.strokeStyle = "rgba(37,99,235," + alpha * (1 - d / max) + ")";
+                ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+              }
+              function draw(step) {
+                ctx.clearRect(0, 0, w, h);
+                pts.forEach((p, i) => {
+                  p.x += p.vx * step; p.y += p.vy * step;
+                  if (p.x < 0 || p.x > w) p.vx *= -1;
+                  if (p.y < 0 || p.y > h) p.vy *= -1;
+                  for (let j = i + 1; j < pts.length; j++) line(p, pts[j], 130, .35);
+                  if (mouse) line(p, mouse, 190, .7);
+                  ctx.fillStyle = "rgba(29,78,216,.5)";
+                  ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+                });
+              }
+              function loop(t) {
+                draw(Math.min((t - last) / 16.7 || 1, 3));
+                last = t;
+                frame = win.requestAnimationFrame(loop);
+              }
+              const move = e => { mouse = {x: e.clientX, y: e.clientY}; };
+              win.addEventListener("resize", resize);
+              doc.addEventListener("mousemove", move);
+              resize();
+              if (!still) frame = win.requestAnimationFrame(loop);
+              window.addEventListener("pagehide", () => {
+                win.cancelAnimationFrame(frame);
+                win.removeEventListener("resize", resize);
+                doc.removeEventListener("mousemove", move);
+                cv.remove();
+              });
+            </script>
+            """,
+            height=0,
+        )
+
+
+render_background()
+
 # Giữ nội dung đang nhập khi chuyển qua lại giữa các trang
 for _k in ("input_text", "email_sender", "email_subject", "input_type", "sample_key"):
     if _k in st.session_state:
@@ -1539,16 +1753,17 @@ st.markdown(h("""
         <div class="hero-actions"><a class="cta" href="#cong-cu" target="_self">Kiểm tra ngay</a></div>
       </div>
       <div class="hero-art">
-        <div class="bubble" aria-live="polite">Đừng bấm vào link lạ gửi qua SMS hoặc Zalo!</div>
+        <div class="bubble">Đừng bấm vào link lạ gửi qua SMS hoặc Zalo!</div>
         <svg class="robot" viewBox="0 0 240 250" role="button" tabindex="0" aria-label="Bấm vào robot để xem cảnh báo khác">
         <defs><linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#DBEAFE"/></linearGradient></defs>
         <circle class="halo" cx="120" cy="130" r="104" fill="none" stroke="#93C5FD" stroke-width="2" stroke-dasharray="6 8"/>
-        <line x1="120" y1="40" x2="120" y2="58" stroke="#60A5FA" stroke-width="3"/><circle cx="120" cy="34" r="8" fill="#FBBF24"/>
+        <line x1="120" y1="40" x2="120" y2="58" stroke="#60A5FA" stroke-width="3"/><circle class="antenna" cx="120" cy="34" r="8" fill="#FBBF24"/>
         <rect x="56" y="86" width="12" height="30" rx="6" fill="#60A5FA"/><rect x="172" y="86" width="12" height="30" rx="6" fill="#60A5FA"/>
         <rect x="62" y="58" width="116" height="84" rx="38" fill="url(#rb)" stroke="#93C5FD" stroke-width="3"/>
         <rect x="76" y="72" width="88" height="56" rx="26" fill="#0B1F3F"/>
-        <g class="eyes"><circle cx="104" cy="98" r="11" fill="#38BDF8"/><circle cx="136" cy="98" r="11" fill="#38BDF8"/><circle cx="101" cy="94" r="3.5" fill="#fff"/><circle cx="133" cy="94" r="3.5" fill="#fff"/></g>
+        <g class="look"><g class="eyes"><circle cx="104" cy="98" r="11" fill="#38BDF8"/><circle cx="136" cy="98" r="11" fill="#38BDF8"/><circle cx="101" cy="94" r="3.5" fill="#fff"/><circle cx="133" cy="94" r="3.5" fill="#fff"/></g></g>
         <path d="M108 114 Q120 124 132 114" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+        <g class="arm"><path d="M90 172 Q62 170 52 142" fill="none" stroke="#93C5FD" stroke-width="12" stroke-linecap="round"/><circle cx="51" cy="138" r="11" fill="#2563EB"/></g>
         <rect x="86" y="148" width="68" height="62" rx="28" fill="url(#rb)" stroke="#93C5FD" stroke-width="3"/>
         <circle cx="120" cy="179" r="13" fill="#0B1F3F"/><circle cx="120" cy="179" r="6" fill="#FBBF24"/>
         <path d="M176 152 L204 162 V184 C204 202 192 214 176 221 C160 214 148 202 148 184 V162 Z" fill="#2563EB" stroke="#FBBF24" stroke-width="3"/>
@@ -1571,15 +1786,41 @@ def enable_robot_click() -> None:
               if (e.key !== "Enter" && e.key !== " ") return;
               e.preventDefault();
             }
+            say();
+            const robot = doc.querySelector(".hero-art .robot");
+            robot.classList.remove("jump");
+            void robot.getBoundingClientRect();
+            robot.classList.add("jump");
+          }
+          function say() {
             const bubble = doc.querySelector(".hero-art .bubble");
+            if (!bubble) return;
             const i = quotes.indexOf(bubble.textContent.trim());
             bubble.textContent = quotes[(i + 1) % quotes.length];
+            bubble.classList.remove("pop");
+            void bubble.offsetWidth;
+            bubble.classList.add("pop");
           }
+          function look(e) {
+            const robot = doc.querySelector(".hero-art .robot");
+            const eyes = robot && robot.querySelector(".look");
+            if (!eyes) return;
+            const r = robot.getBoundingClientRect();
+            const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height * 0.4);
+            const d = Math.hypot(dx, dy) || 1;
+            eyes.setAttribute("transform", "translate(" + (6 * dx / d) + " " + (4 * dy / d) + ")");
+          }
+          setInterval(() => {
+            const robot = doc.querySelector(".hero-art .robot");
+            if (robot && !robot.matches(":hover")) say();
+          }, 6000);
+          doc.addEventListener("mousemove", look);
           doc.addEventListener("click", next);
           doc.addEventListener("keydown", next);
           window.addEventListener("pagehide", () => {
             doc.removeEventListener("click", next);
             doc.removeEventListener("keydown", next);
+            doc.removeEventListener("mousemove", look);
           });
         </script>
         """.replace("__QUOTES__", json.dumps(ROBOT_QUOTES, ensure_ascii=False)),
@@ -1588,6 +1829,7 @@ def enable_robot_click() -> None:
 
 
 render_auth_buttons()
+render_ticker()
 
 enable_robot_click()
 
@@ -1841,18 +2083,36 @@ st.markdown(h("""
 """), unsafe_allow_html=True)
 
 # ───────────────────────── 8. CHÂN TRANG ─────────────────────────
+_press_links = "".join(
+    f'<li><a href="{esc(i["url"])}" target="_blank" rel="noopener noreferrer">{esc(i["source"])}</a></li>'
+    for i in PRESS_NEWS_DATA
+)
 st.markdown(h(f"""
     <div class="site-footer" role="contentinfo">
+      <div class="footer-cta">
+        <div><h3>Nhận được tin nhắn đáng ngờ?</h3><p>Kiểm tra trước khi bấm link, đọc OTP hoặc chuyển tiền.</p></div>
+        <a href="#cong-cu" target="_self">Kiểm tra ngay</a>
+      </div>
       <div class="footer-grid">
-        <div><h4>[[shield-check:#FFFFFF]] SafeGuard AI</h4>
-          <p>Trợ lý AI nhận diện tin nhắn SMS, email, ảnh, ghi âm và đường link lừa đảo ngân hàng.</p></div>
-        <div><h4>Liên kết nhanh</h4>
+        <div class="footer-brand">
+          <div class="footer-logo"><span>[[shield-check:#FFFFFF]]</span> SafeGuard AI</div>
+          <p>Trợ lý AI nhận diện tin nhắn SMS, email, ảnh, ghi âm và đường link lừa đảo ngân hàng.</p>
+          <p>[[mail:#93C5FD]] <a href="mailto:{esc(CONTACT)}">{esc(CONTACT)}</a></p>
+          <p>[[user:#93C5FD]] {esc(TEAM)}</p>
+        </div>
+        <div><h4>Sản phẩm</h4>
           <ul><li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
               <li><a href="#cach-hoat-dong" target="_self">Cách hoạt động</a></li>
               <li><a href="#an-toan" target="_self">An toàn dữ liệu</a></li></ul></div>
-        <div><h4>Liên hệ</h4>
-          <p>{esc(TEAM)}<br>Cuộc thi AI Automation Innovation Challenge<br>Email: {esc(CONTACT)}</p></div>
+        <div><h4>Tin cảnh báo</h4><ul>{_press_links}</ul></div>
+        <div><h4>Báo cáo lừa đảo</h4>
+          <ul>
+              <li><a href="tel:113">Công an 113</a></li>
+              <li>Hotline sau thẻ ngân hàng</li></ul></div>
       </div>
-      <div class="copyright">© 2026 SafeGuard AI · {esc(TEAM)}. Sản phẩm demo phục vụ cuộc thi, không thay thế tư vấn từ ngân hàng.</div>
+      <div class="copyright">
+        <span>© 2026 SafeGuard AI · Cuộc thi AI Automation Innovation Challenge</span>
+        <span>Sản phẩm demo, không thay thế tư vấn từ ngân hàng.</span>
+      </div>
     </div>
 """), unsafe_allow_html=True)
