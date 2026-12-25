@@ -13,6 +13,8 @@ import html
 import hashlib
 import hmac
 import io
+import base64
+import inspect
 import json
 import logging
 import os
@@ -33,11 +35,91 @@ except Exception:  # noqa: BLE001
     DB_AVAILABLE = False
 
 # ───────────────────────── 1. CẤU HÌNH CHUNG ─────────────────────────
+# ───────────────────────── ICON (lucide.dev, giấy phép ISC) ─────────────────────────
+LUCIDE = {
+    "external-link": '<path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />',
+    "pencil-line": '<path d="M12 20h9" /><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" /><path d="m15 5 3 3" />',
+    "arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    "shield-check": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" />',
+    "menu": '<line x1="4" x2="20" y1="12" y2="12" /><line x1="4" x2="20" y1="6" y2="6" /><line x1="4" x2="20" y1="18" y2="18" />',
+    "sparkles": '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" /><path d="M20 3v4" /><path d="M22 5h-4" /><path d="M4 17v2" /><path d="M5 18H3" />',
+    "info": '<circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" />',
+    "gauge": '<path d="m12 14 4-4" /><path d="M3.34 19a10 10 0 1 1 17.32 0" />',
+    "mic": '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" />',
+    "compass": '<path d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" /><circle cx="12" cy="12" r="10" />',
+    "lock-keyhole": '<circle cx="12" cy="16" r="1" /><rect x="3" y="10" width="18" height="12" rx="2" /><path d="M7 10V7a5 5 0 0 1 10 0v3" />',
+    "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />',
+    "landmark": '<line x1="3" x2="21" y1="22" y2="22" /><line x1="6" x2="6" y1="18" y2="11" /><line x1="10" x2="10" y1="18" y2="11" /><line x1="14" x2="14" y1="18" y2="11" /><line x1="18" x2="18" y1="18" y2="11" /><polygon points="12 2 20 7 4 7" />',
+    "search": '<circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />',
+    "siren": '<path d="M7 18v-6a5 5 0 1 1 10 0v6" /><path d="M5 21a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-1a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2z" /><path d="M21 12h1" /><path d="M18.5 4.5 18 5" /><path d="M2 12h1" /><path d="M12 2v1" /><path d="m4.929 4.929.707.707" /><path d="M12 12v6" />',
+    "triangle-alert": '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" />',
+    "circle-check": '<circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" />',
+    "message-circle": '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />',
+    "lightbulb": '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" />',
+    "clock": '<circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />',
+    "timer": '<line x1="10" x2="14" y1="2" y2="2" /><line x1="12" x2="15" y1="14" y2="11" /><circle cx="12" cy="14" r="8" />',
+    "key-round": '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" />',
+    "user-plus": '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" x2="19" y1="8" y2="14" /><line x1="22" x2="16" y1="11" y2="11" />',
+    "save": '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" /><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7" /><path d="M7 3v4a1 1 0 0 0 1 1h7" />',
+    "log-out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" x2="9" y1="12" y2="12" />',
+    "user": '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />',
+    "phone": '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />',
+    "settings": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" />',
+    "scan-text": '<path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 8h8" /><path d="M7 12h10" /><path d="M7 16h6" />',
+    "audio-lines": '<path d="M2 10v3" /><path d="M6 6v11" /><path d="M10 3v18" /><path d="M14 8v7" /><path d="M18 5v13" /><path d="M22 10v3" />',
+    "trash-2": '<path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><line x1="10" x2="10" y1="11" y2="17" /><line x1="14" x2="14" y1="11" y2="17" />',
+    "eraser": '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" />',
+    "library": '<path d="m16 6 4 14" /><path d="M12 6v14" /><path d="M8 8v12" /><path d="M4 4v16" />',
+    "circle-help": '<circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" />',
+    "lock": '<rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />',
+    "square": '<rect width="18" height="18" x="3" y="3" rx="2" />',
+    "copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />',
+    "mail": '<rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />',
+    "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />',
+}
+ICON_COLOR = "#1D4ED8"
+
+
+def icon_uri(name: str, color: str = ICON_COLOR) -> str:
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" '
+        f'stroke="{color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{LUCIDE[name]}</svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+
+
+def mdi(name: str, color: str = ICON_COLOR) -> str:
+    """Icon dùng trong nhãn nút, tab, radio... (Markdown)."""
+    return f"![{name}]({icon_uri(name, color)})"
+
+
+def _icon_tokens(text: str, render) -> str:
+    return re.sub(
+        r"\[\[([a-z0-9-]+)(?::(#[0-9A-Fa-f]{6}))?\]\]",
+        lambda m: render(m[1], m[2] or ICON_COLOR) if m[1] in LUCIDE else m[0],
+        text,
+    )
+
+
+def icons_in(markup: str) -> str:
+    """Thay [[tên-icon]] hoặc [[tên-icon:#màu]] trong HTML bằng icon."""
+    return _icon_tokens(markup, lambda n, c: (
+        f'<img class="lc" alt="" src="{icon_uri(n, c)}" style="width:1.15em;height:1.15em;vertical-align:-.2em">'
+    ))
+
+
+def md_icons(text: str) -> str:
+    return _icon_tokens(text, mdi)
+
+
+_PAGE_ICON = icon_uri("shield-check")
+
+
 st.set_page_config(
     page_title="SafeGuard AI | Phòng chống lừa đảo ngân hàng – AIC 2026",
-    page_icon="🛡️",
+    page_icon=_PAGE_ICON,
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 TEAM = "HEY AI – AIC 2026"
@@ -50,6 +132,10 @@ TYPE_EMAIL = "✉️ Email"
 TYPE_IMAGE = "🖼️ Hình ảnh (OCR)"
 TYPE_AUDIO = "🎙️ Bản ghi âm cuộc gọi"
 
+TYPE_ICONS = {
+    TYPE_MESSAGE: "message-circle", TYPE_LINK: "link", TYPE_EMAIL: "mail",
+    TYPE_IMAGE: "image", TYPE_AUDIO: "mic",
+}
 ALL_INPUT_TYPES = [TYPE_MESSAGE, TYPE_LINK, TYPE_EMAIL, TYPE_IMAGE, TYPE_AUDIO]
 
 TYPE_TO_CODE = {
@@ -70,11 +156,11 @@ TYPE_LABELS_VI = {
 }
 
 LEVELS = {
-    "Nguy hiểm": dict(cls="danger", icon="🚨", color="#DC2626", headline="NGUY HIỂM",
+    "Nguy hiểm": dict(cls="danger", icon="siren", color="#DC2626", headline="NGUY HIỂM",
                       sub="Phát hiện nhiều tín hiệu giả mạo hoặc lừa đảo rủi ro cao. Cần cảnh giác tối đa."),
-    "Nghi ngờ": dict(cls="warning", icon="⚠️", color="#D97706", headline="NGHI NGỜ",
+    "Nghi ngờ": dict(cls="warning", icon="triangle-alert", color="#D97706", headline="NGHI NGỜ",
                      sub="Nội dung có yếu tố kém minh bạch hoặc bất thường. Nên xác minh qua kênh chính thức."),
-    "An toàn": dict(cls="safe", icon="✅", color="#059669", headline="AN TOÀN",
+    "An toàn": dict(cls="safe", icon="circle-check", color="#059669", headline="AN TOÀN",
                     sub="Chưa ghi nhận dấu hiệu lừa đảo rõ rệt từ nội dung được kiểm tra."),
 }
 
@@ -148,7 +234,7 @@ STRETCH = {"width": "stretch"} if _st_version() >= (1, 50) else {"use_container_
 
 def h(markup: str) -> str:
     """Gộp HTML thành một dòng để Markdown không hiểu nhầm thụt lề là code block."""
-    return " ".join(line.strip() for line in markup.strip().splitlines())
+    return icons_in(" ".join(line.strip() for line in markup.strip().splitlines()))
 
 
 def esc(text) -> str:
@@ -265,20 +351,20 @@ def transcribe_audio_file(uploaded_file) -> tuple[bool, str]:
 def render_live_mic_widget() -> None:
     """Ghi âm giọng nói trực tiếp bằng Web Speech API trên trình duyệt (tiếng Việt)."""
     components.html(
-        """
+        icons_in("""
         <div style="font-family: Inter, sans-serif; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:12px; padding:10px 12px;">
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <button id="micStartBtn" type="button" onclick="startDictation()"
               style="background:#1D4ED8; color:#fff; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
-              🎤 Bắt đầu nói (Mic)
+              [[mic:#FFFFFF]] Bắt đầu nói (Mic)
             </button>
             <button id="micStopBtn" type="button" onclick="stopDictation()" disabled
               style="background:#E2E8F0; color:#0F172A; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
-              ⏹ Dừng
+              [[square:#0F172A]] Dừng
             </button>
             <button id="micCopyBtn" type="button" onclick="copyTranscript()"
               style="background:#FFFFFF; color:#1D4ED8; border:1px solid #1D4ED8; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
-              📋 Copy nội dung
+              [[copy]] Copy nội dung
             </button>
             <span id="micStatus" style="font-size:12px; color:#475569;">Hỗ trợ Chrome/Edge (vi-VN)</span>
           </div>
@@ -344,8 +430,8 @@ def render_live_mic_widget() -> None:
             } else { area.select(); done(); }
           }
         </script>
-        """,
-        height=125,
+        """),
+        height=150,
     )
 
 
@@ -433,12 +519,6 @@ h1,h2,h3,.font-display{font-family:var(--font-display);letter-spacing:-.025em}
 .custom-ticker-scroll::-webkit-scrollbar-thumb{background:rgba(59,130,246,.28);border-radius:9999px}
 .news-panel{background:var(--surface-card);border:1px solid var(--border-subtle);border-radius:20px;padding:1.1rem;box-shadow:var(--shadow)}
 .news-panel h3{margin:0 0 .8rem;color:var(--ink-primary)}
-.news-card{border:1px solid var(--border-subtle);background:#F8FBFF;border-radius:14px;padding:.8rem;margin-bottom:.6rem}
-.news-card.danger{border-left:4px solid var(--danger)}
-.news-card.warning{border-left:4px solid var(--accent-orange)}
-.news-card strong{display:block;color:var(--ink-primary);font-size:.9rem;margin-bottom:.25rem}
-.news-card p{color:var(--ink-secondary)!important;font-size:.82rem;margin:.15rem 0}
-.news-card a{color:#1D4ED8!important;text-decoration:none!important}
 .robot-panel{min-height:210px;border-radius:20px;padding:1rem;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .robot-bubble{max-width:260px;margin-bottom:.6rem;padding:.65rem 1rem;border-radius:16px;background:#1D4ED8;color:#fff!important;text-align:center;font-size:.82rem;font-weight:700}
 
@@ -615,6 +695,59 @@ header[data-testid="stHeader"]{background:transparent !important; height:0 !impo
 .stTabs [aria-selected="true"], .stTabs [aria-selected="true"] p{color:var(--primary) !important}
 .robot{cursor:pointer}
 .robot:focus-visible{outline:3px solid var(--accent); border-radius:16px}
+/* ── Tinh chỉnh giao diện ── */
+:root{--line:#E2E8F0; --shadow:0 1px 2px rgba(15,31,61,.05), 0 8px 24px rgba(15,31,61,.05)}
+.stApp{background:#F7F9FC !important}
+.topbar{background:#FFFFFF; border-bottom:1px solid var(--line); box-shadow:0 1px 3px rgba(15,31,61,.04)}
+.topbar-inner{max-width:none; padding-right:19rem}
+.nav-links a{font-size:.92rem}
+.st-key-topauth{position:fixed; top:.75rem; right:1.25rem; width:16rem !important; z-index:1002}
+.st-key-topauth [data-testid="stHorizontalBlock"]{flex-wrap:nowrap; gap:.5rem}
+.st-key-topauth [data-testid="stColumn"]{min-width:0 !important}
+.stButton button, .stFormSubmitButton button{border-radius:10px !important; font-weight:600; min-height:2.5rem; white-space:nowrap}
+.stButton button[data-testid="stBaseButton-secondary"]{border:1px solid var(--line); background:#fff}
+.stButton button[data-testid="stBaseButton-secondary"]:hover{border-color:var(--primary); color:var(--primary)}
+.hero{background:linear-gradient(135deg,#FFFFFF 40%,#EFF6FF) !important; border:1px solid var(--line) !important;
+  border-radius:20px !important; box-shadow:var(--shadow) !important}
+.hero h1.brand{letter-spacing:-.02em}
+.feature{border:1px solid var(--line) !important; border-radius:16px !important; box-shadow:var(--shadow) !important}
+.section-head h2{letter-spacing:-.015em}
+[data-testid="stVerticalBlockBorderWrapper"]{border-radius:16px}
+[data-testid="stExpander"] details{background:#fff; border-color:var(--line); border-radius:12px}
+[data-testid="stSidebar"]{background:#FFFFFF !important; border-right:1px solid var(--line)}
+.site-footer{border-radius:20px !important}
+/* Bảng tin kiểu báo: chữ rõ, đường kẻ mảnh, không hộp màu */
+.side-title{font-size:1.05rem !important; font-weight:700; letter-spacing:0 !important; text-transform:none; color:#0F1F3D !important}
+.news-list{display:block}
+.news-item, .press-item{border-bottom:1px solid #E2E8F0; padding:.9rem 0}
+.news-item:last-child, .press-item:last-child{border-bottom:0}
+.news-item h5{font-size:.9rem !important; font-weight:600; line-height:1.4; margin:.2rem 0 .3rem; padding:0; color:#0F1F3D}
+.news-item p{font-size:.82rem !important; line-height:1.55; margin:0 !important; color:#475569}
+.news-item p.news-advice{margin-top:.4rem !important; color:#1E293B}
+.news-level{font-size:.72rem; font-weight:600; color:#B45309}
+.news-item.danger .news-level{color:#B91C1C}
+.press-item{display:flex; align-items:center; justify-content:space-between; gap:.75rem;
+  text-decoration:none !important; color:#0F1F3D !important; font-size:.86rem; line-height:1.45}
+.press-item small{display:block; font-size:.72rem; font-weight:600; color:#64748B}
+.press-item:hover span{color:#1D4ED8}
+.press-item img.lc{flex:none}
+/* Ô chọn kịch bản mẫu */
+.st-key-samplebox button{justify-content:space-between; text-align:left; white-space:normal; font-weight:500}
+.st-key-samplebox button p{text-align:left}
+[data-testid="stPopoverBody"]{max-height:22rem; overflow-y:auto}
+/* Trang đăng nhập / đăng ký */
+.st-key-authpage{max-width:460px; margin:1.5rem auto 3rem}
+.auth-head{text-align:center; margin:.5rem 0}
+.auth-head h1{font-size:1.75rem; margin:0; padding:0; color:#0F1F3D}
+.auth-head p{color:#475569; margin:.35rem 0 0}
+.st-key-authpage [data-testid="stForm"]{background:#fff; border:1px solid var(--line); border-radius:16px;
+  padding:1.5rem; box-shadow:var(--shadow)}
+@media (max-width:700px){
+  .topbar-inner{padding-right:13.5rem} .topbar .nav-links{display:none}
+  .st-key-topauth{right:.5rem; width:12rem !important}
+  .st-key-topauth button{padding:.25rem .4rem; font-size:.8rem}
+}
+@media (max-width:420px){.topbar .brand > span:last-child{display:none}}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -622,29 +755,30 @@ st.markdown(CSS, unsafe_allow_html=True)
 
 def render_safety_news() -> None:
     """Bảng tin cảnh báo hiển thị ở cột trái."""
+    levels = {"danger": "Rủi ro cao", "warning": "Cần cảnh giác"}
     with st.sidebar:
-        st.markdown('<div class="side-title"><span class="side-dot"></span>BẢNG TIN CẢNH BÁO</div>', unsafe_allow_html=True)
+        st.markdown('<div class="side-title">Cảnh báo lừa đảo</div>', unsafe_allow_html=True)
         news_tab, press_tab = st.tabs(["Chiêu trò", "Báo chí"])
 
         with news_tab:
-            for item in SCAM_NEWS_DATA:
-                st.markdown(h(f"""
-                    <div class="news-card {esc(item['type'])}">
-                      <strong>{esc(item['title'])}</strong>
-                      <p>{esc(item['summary'])}</p>
-                      <p><b>Khuyến nghị:</b> {esc(item['advice'])}</p>
-                    </div>
-                """), unsafe_allow_html=True)
+            items = "".join(h(f"""
+                <article class="news-item {esc(item['type'])}">
+                  <span class="news-level">{levels.get(item['type'], 'Lưu ý')}</span>
+                  <h5>{esc(item['title'])}</h5>
+                  <p>{esc(item['summary'])}</p>
+                  <p class="news-advice"><b>Nên làm:</b> {esc(item['advice'])}</p>
+                </article>
+            """) for item in SCAM_NEWS_DATA)
+            st.markdown(f'<div class="news-list">{items}</div>', unsafe_allow_html=True)
 
         with press_tab:
-            st.caption("Liên kết mở chuyên mục của từng báo để bạn đọc các tin mới nhất.")
-            for item in PRESS_NEWS_DATA:
-                st.markdown(h(f"""
-                    <div class="news-card">
-                      <strong>{esc(item['source'])}</strong>
-                      <p><a href="{esc(item['url'])}" target="_blank" rel="noopener noreferrer">{esc(item['title'])}</a></p>
-                    </div>
-                """), unsafe_allow_html=True)
+            links = "".join(h(f"""
+                <a class="press-item" href="{esc(item['url'])}" target="_blank" rel="noopener noreferrer">
+                  <span><small>{esc(item['source'])}</small>{esc(item['title'])}</span>
+                  [[external-link:#64748B]]
+                </a>
+            """) for item in PRESS_NEWS_DATA)
+            st.markdown(f'<div class="news-list">{links}</div>', unsafe_allow_html=True)
 
 
 # ───────────────────────── 3. TRẠNG THÁI PHIÊN & CƠ SỞ DỮ LIỆU ─────────────────────────
@@ -669,8 +803,8 @@ def _init_storage() -> None:
             }
     if "current_user_email" not in st.session_state:
         st.session_state.current_user_email = None
-    if "auth_modal_open" not in st.session_state:
-        st.session_state.auth_modal_open = False
+    if "view" not in st.session_state:
+        st.session_state.view = "home"
     if "mem_history" not in st.session_state:
         st.session_state.mem_history = []
     if "mem_alerts" not in st.session_state:
@@ -830,12 +964,11 @@ def _save_scan_log(code: str, text: str, diem: int, muc: str, elapsed_ms: float,
         except Exception:  # noqa: BLE001
             pass
 
-    icon = LEVELS.get(muc, {}).get("icon", "ℹ️")
     st.session_state.mem_history.insert(0, {
         "Loại": loai_label,
         "Nội dung": mask_sensitive(text)[:50] + ("..." if len(mask_sensitive(text)) > 50 else ""),
         "Điểm rủi ro": f"{diem}/100",
-        "Mức cảnh báo": f"{icon} {muc}",
+        "Mức cảnh báo": muc,
         "Tốc độ": f"{elapsed_ms:.0f} ms",
     })
     st.session_state.mem_history = st.session_state.mem_history[:6]
@@ -854,7 +987,6 @@ def _load_scan_history_rows() -> list[dict]:
             formatted = []
             for r in rows:
                 muc = r.get("risk_level", "")
-                icon = LEVELS.get(muc, {}).get("icon", "ℹ️")
                 content = str(r.get("content", ""))
                 score_val = r.get("risk_score", 0)
                 try:
@@ -865,7 +997,7 @@ def _load_scan_history_rows() -> list[dict]:
                     "Loại": r.get("input_type", ""),
                     "Nội dung": content[:50] + ("..." if len(content) > 50 else ""),
                     "Điểm rủi ro": score_str,
-                    "Mức cảnh báo": f"{icon} {muc}",
+                    "Mức cảnh báo": muc,
                     "Tốc độ": f"{float(r.get('elapsed_ms', 0.0)):.0f} ms",
                 })
             return formatted
@@ -946,6 +1078,27 @@ def _load_sample() -> None:
     st.session_state.latest_result = None
 
 
+def sample_label(name: str) -> str:
+    """Bỏ emoji trong tên kịch bản và gắn icon Lucide theo loại dữ liệu."""
+    kind = CODE_TO_TYPE.get(SAMPLE_CASES[name].get("loai"))
+    icon = "pencil-line" if name.startswith(("—", "-")) else TYPE_ICONS.get(kind, "pencil-line")
+    text = re.sub("[\U0001F000-\U0001FAFF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D]", "", name).strip()
+    return mdi(icon) + " " + text
+
+
+# Bản Streamlit mới cho phép đóng ô xổ xuống bằng code, bản cũ thì bấm ra ngoài để đóng
+POPOVER_STATE = (
+    {"key": "sample_popover", "on_change": "rerun"}
+    if "on_change" in inspect.signature(st.popover).parameters else {}
+)
+
+
+def _pick_sample() -> None:
+    _load_sample()
+    if POPOVER_STATE:
+        st.session_state.sample_popover = False
+
+
 def _reset_form() -> None:
     st.session_state.input_text = ""
     st.session_state.email_sender = ""
@@ -966,9 +1119,7 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
     email, user = _get_active_user()
 
     if email is None or user is None:
-        tab_login, tab_register = st.tabs(["🔑 Đăng nhập", "📝 Đăng ký tài khoản"])
-
-        with tab_login:
+        if st.session_state.view != "register":
             with st.form(f"form_login_{key_prefix}", clear_on_submit=False):
                 login_email = st.text_input(
                     "Email", placeholder="demo@safeguard.ai", key=f"login_email_{key_prefix}"
@@ -980,13 +1131,13 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
             if submitted_login:
                 ok, msg = _login_user_persisted(login_email, login_pw)
                 if ok:
-                    st.session_state.auth_modal_open = False
-                    st.success(msg)
+                    st.session_state.flash = msg
+                    st.session_state.view = "home"
                     st.rerun()
                 else:
                     st.error(msg)
 
-        with tab_register:
+        else:
             with st.form(f"form_register_{key_prefix}", clear_on_submit=False):
                 reg_name = st.text_input(
                     "Họ và tên", placeholder="Ví dụ: Nguyễn Minh Anh", key=f"reg_name_{key_prefix}"
@@ -1017,8 +1168,8 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
                     auto_alert=True,
                 )
                 if ok:
-                    st.session_state.auth_modal_open = False
-                    st.success(msg)
+                    st.session_state.flash = msg
+                    st.session_state.view = "home"
                     st.rerun()
                 else:
                     st.error(msg)
@@ -1039,7 +1190,7 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
                 value=bool(user.get("auto_alert", True)),
                 key=f"auto_alert_{key_prefix}",
             )
-            saved = st.form_submit_button("💾 Lưu số điện thoại người thân", type="primary", **STRETCH)
+            saved = st.form_submit_button(mdi("save", "#FFFFFF") + " Lưu số điện thoại người thân", type="primary", **STRETCH)
 
         if saved:
             ok, msg = _save_relative_persisted(user, rel_name, rel_phone, auto_alert)
@@ -1049,41 +1200,56 @@ def _render_auth_forms(key_prefix: str = "main") -> None:
             else:
                 st.error(msg)
 
-        if st.button("🚪 Đăng xuất", key=f"logout_btn_{key_prefix}", **STRETCH):
+        if st.button(mdi("log-out") + " Đăng xuất", key=f"logout_btn_{key_prefix}", **STRETCH):
             st.session_state.current_user_email = None
             st.rerun()
 
 
-def _render_account_bar() -> None:
-    """Thanh tóm tắt trạng thái tài khoản & SĐT người thân ngay trên trang chính."""
+def _go(view: str) -> None:
+    st.session_state.view = view
+
+
+def render_auth_buttons() -> None:
+    """Nút tài khoản ở góc phải thanh trên (nút Streamlit nên không mất phiên đăng nhập)."""
     email, user = _get_active_user()
-    if email and user:
-        phone_display = user.get("relative_phone") or "Chưa cập nhật"
-        rel_name = user.get("relative_name") or "Người thân"
-        auto_status = "Bật" if user.get("auto_alert") and user.get("relative_phone") else "Tắt"
-        title = f"👤 Tài khoản: {user['full_name']} ({email})"
-        sub = f"📞 Người thân ({rel_name}): {phone_display} · Cảnh báo tự động mức Nguy hiểm: {auto_status}"
-        btn_label = "⚙️ Quản lý tài khoản & SĐT người thân"
-    else:
-        title = "👤 Bạn chưa đăng nhập tài khoản"
-        sub = "Đăng nhập hoặc đăng ký để lưu SĐT người thân tin cậy và kích hoạt cảnh báo tự động khi gặp rủi ro Nguy hiểm."
-        btn_label = "🔐 Đăng nhập / Đăng ký"
-
-    with st.container(border=True):
-        c1, c2 = st.columns([3.2, 1.3], vertical_alignment="center")
-        with c1:
-            st.markdown(f'<div class="account-title">{esc(title)}</div><p class="account-sub">{esc(sub)}</p>',
-                        unsafe_allow_html=True)
-        with c2:
-            if st.button(btn_label, key="toggle_account_panel_btn", **STRETCH):
-                st.session_state.auth_modal_open = not st.session_state.auth_modal_open
+    with st.container(key="topauth"):
+        c1, c2 = st.columns(2, gap="small")
+        if email and user:
+            c1.button(mdi("user") + " Tài khoản", key="nav_account", on_click=_go, args=("account",), **STRETCH)
+            if c2.button(mdi("log-out") + " Đăng xuất", key="nav_logout", **STRETCH):
+                st.session_state.current_user_email = None
+                st.session_state.view = "home"
                 st.rerun()
+        else:
+            c1.button("Đăng nhập", key="nav_login", on_click=_go, args=("login",), **STRETCH)
+            c2.button("Đăng ký", key="nav_register", type="primary", on_click=_go, args=("register",), **STRETCH)
 
-        if st.session_state.auth_modal_open:
-            st.divider()
-            _render_auth_forms(key_prefix="main")
 
-
+def render_auth_page() -> None:
+    """Trang riêng cho Đăng nhập / Đăng ký / Tài khoản."""
+    logged_in = _get_active_user()[1] is not None
+    view = "account" if logged_in else st.session_state.view
+    if view == "account" and not logged_in:
+        view = "login"
+    title, desc = {
+        "login": ("Đăng nhập", "Chào mừng bạn quay lại SafeGuard AI."),
+        "register": ("Tạo tài khoản", "Lưu người thân tin cậy để nhận cảnh báo khi có rủi ro cao."),
+        "account": ("Tài khoản của bạn", "Quản lý người thân nhận cảnh báo."),
+    }[view]
+    st.markdown(h("""
+        <header class="topbar"><div class="topbar-inner">
+          <span class="brand"><span class="brand-logo">[[shield-check:#FFFFFF]]</span><span>SafeGuard AI</span></span>
+        </div></header>"""), unsafe_allow_html=True)
+    with st.container(key="authpage"):
+        st.button(mdi("arrow-left") + " Trang chủ", key="nav_home", on_click=_go, args=("home",))
+        st.markdown(f'<div class="auth-head"><h1>{title}</h1><p>{desc}</p></div>', unsafe_allow_html=True)
+        _render_auth_forms(key_prefix="page")
+        if view == "login":
+            st.button("Chưa có tài khoản? Đăng ký ngay", key="to_register", type="tertiary",
+                      on_click=_go, args=("register",), **STRETCH)
+        elif view == "register":
+            st.button("Đã có tài khoản? Đăng nhập", key="to_login", type="tertiary",
+                      on_click=_go, args=("login",), **STRETCH)
 
 
 # ───────────────────────── 4. LOGIC PHÂN TÍCH ─────────────────────────
@@ -1220,7 +1386,7 @@ FOLLOWUPS = {
 
 def render_followup(muc: str, diem: int, reasons: list, advice: str) -> None:
     """Hỏi đáp theo mẫu có sẵn, dựa trên kết quả vừa phân tích (không dùng LLM, không bịa thông tin)."""
-    st.markdown('<div class="sub-title">💬 Hỏi thêm về kết quả này</div>', unsafe_allow_html=True)
+    st.markdown(h('<div class="sub-title">[[message-circle]] Hỏi thêm về kết quả này</div>'), unsafe_allow_html=True)
     cols = st.columns(2)
     for i, (label, key) in enumerate(FOLLOWUPS.items()):
         if cols[i % 2].button(label, key=f"fu_{key}", **STRETCH):
@@ -1281,12 +1447,12 @@ def render_result(latest: dict) -> None:
             <div class="gauge-inner"><span class="gauge-num">{diem}</span><span class="gauge-max">/ 100</span></div>
           </div>
           <div class="status-box status-{lv['cls']}">
-            <div class="status-label">{lv['icon']} MỨC CẢNH BÁO: {lv['headline']}</div>
+            <div class="status-label">[[{lv['icon']}:{lv['color']}]] MỨC CẢNH BÁO: {lv['headline']}</div>
             <p class="status-desc">{lv['sub']}</p>
           </div>
         </div>"""), unsafe_allow_html=True)
 
-    st.markdown('<div class="sub-title">🔎 Dấu hiệu & lý do hệ thống phát hiện</div>', unsafe_allow_html=True)
+    st.markdown(h('<div class="sub-title">[[search]] Dấu hiệu & lý do hệ thống phát hiện</div>'), unsafe_allow_html=True)
     if reasons:
         st.markdown("".join(
             f'<div class="reason-item"><strong>#{i}</strong> — {esc(r)}</div>' for i, r in enumerate(reasons, 1)
@@ -1297,11 +1463,11 @@ def render_result(latest: dict) -> None:
     preview = latest["preview"]
     urls = [preview] if latest["loai"] == "link" else URL_RE.findall(preview)
     if urls:
-        st.markdown('<div class="sub-title">🔗 Đường link trong nội dung (đã vô hiệu hóa)</div>', unsafe_allow_html=True)
+        st.markdown(h('<div class="sub-title">[[link]] Đường link trong nội dung (đã vô hiệu hóa)</div>'), unsafe_allow_html=True)
         st.markdown("".join(f'<div class="url-item"><code>{esc(defang(u.strip()))}</code></div>' for u in urls[:5]),
                     unsafe_allow_html=True)
 
-    st.markdown('<div class="sub-title">💡 Khuyến nghị hành động an toàn</div>', unsafe_allow_html=True)
+    st.markdown(h('<div class="sub-title">[[lightbulb]] Khuyến nghị hành động an toàn</div>'), unsafe_allow_html=True)
     st.markdown(f'<div class="advice-card">{esc(advice)}</div>', unsafe_allow_html=True)
 
     if muc in ("Nguy hiểm", "Nghi ngờ"):
@@ -1316,35 +1482,46 @@ def render_result(latest: dict) -> None:
         rel_name = (user or {}).get("relative_name", "Người thân")
         if email and user and user.get("auto_alert") and rel_phone:
             st.error(
-                f"🚨 **Đã ghi nhận cảnh báo (mô phỏng)** cho **{rel_name}** – SĐT **{rel_phone}** "
+                mdi("siren", "#DC2626") + f" **Đã ghi nhận cảnh báo (mô phỏng)** cho **{rel_name}** – SĐT **{rel_phone}** "
                 f"(mức NGUY HIỂM – {diem}/100). Bản demo chưa gửi SMS thật."
             )
         else:
             st.warning(
-                "⚠️ Nội dung ở mức **NGUY HIỂM**, nhưng bạn chưa đăng nhập hoặc chưa lưu **SĐT người thân** "
-                "để nhận cảnh báo tự động. Hãy bấm **Đăng nhập / Đăng ký** ở phía trên để cấu hình."
+                mdi("triangle-alert", "#D97706") + " Nội dung ở mức **NGUY HIỂM**, nhưng bạn chưa đăng nhập hoặc chưa lưu **SĐT người thân** "
+                "để nhận cảnh báo tự động. Hãy bấm **Đăng nhập / Đăng ký** ở góc trên bên phải để cấu hình."
             )
 
     render_followup(muc, diem, reasons, advice)
 
     kind = TYPE_LABELS_VI.get(latest["loai"], latest["loai"])
-    st.markdown(f'<div class="meta">⏱️ Phản hồi: {latest["elapsed_ms"]:.1f} ms · Loại dữ liệu: {kind}</div>',
+    st.markdown(h(f'<div class="meta">[[timer]] Phản hồi: {latest["elapsed_ms"]:.1f} ms · Loại dữ liệu: {kind}</div>'),
                 unsafe_allow_html=True)
 
+
+# Giữ nội dung đang nhập khi chuyển qua lại giữa các trang
+for _k in ("input_text", "email_sender", "email_subject", "input_type", "sample_key"):
+    if _k in st.session_state:
+        st.session_state[_k] = st.session_state[_k]
+
+if st.session_state.view != "home":
+    render_auth_page()
+    st.stop()
+
+if "flash" in st.session_state:
+    st.toast(st.session_state.pop("flash"))
 
 # ───────────────────────── 5. THANH ĐIỀU HƯỚNG + HERO ─────────────────────────
 st.markdown(h("""
     <div id="top"></div>
     <header class="topbar"><div class="topbar-inner">
-      <a class="brand" href="#top" target="_self"><span class="brand-logo">🛡️</span><span>SafeGuard AI</span></a>
+      <a class="brand" href="#top" target="_self"><span class="brand-logo">[[shield-check:#FFFFFF]]</span><span>SafeGuard AI</span></a>
       <nav class="nav-links" aria-label="Điều hướng chính">
         <a href="#cong-cu" target="_self">Công cụ</a>
         <a href="#cach-hoat-dong" target="_self">Cách hoạt động</a>
         <a href="#an-toan" target="_self">An toàn dữ liệu</a>
       </nav>
       <div class="topbar-right">
-        <a class="cta" href="#cong-cu" target="_self">Kiểm tra ngay</a>
-        <details class="nav-mobile"><summary aria-label="Mở menu">☰</summary>
+        <details class="nav-mobile"><summary aria-label="Mở menu">[[menu]]</summary>
           <div class="menu">
             <a href="#cong-cu" target="_self">Công cụ</a>
             <a href="#cach-hoat-dong" target="_self">Cách hoạt động</a>
@@ -1355,7 +1532,7 @@ st.markdown(h("""
     </div></header>
     <section class="hero">
       <div>
-        <div class="hero-badge">✨ Đội HEY AI · ĐH Ngân hàng TP.HCM</div>
+        <div class="hero-badge">[[sparkles]] Đội HEY AI · ĐH Ngân hàng TP.HCM</div>
         <h1 class="brand">SafeGuard AI</h1>
         <p>Trợ lý AI nhận diện tin nhắn SMS, email, ảnh, ghi âm và đường link có dấu hiệu lừa đảo ngân hàng.
            Kiểm tra nhanh, bảo vệ bạn ngay hôm nay.</p>
@@ -1410,23 +1587,23 @@ def enable_robot_click() -> None:
     )
 
 
-_render_account_bar()
+render_auth_buttons()
 
 enable_robot_click()
 
 st.markdown(
-    '<div class="demo-note" role="note">ℹ️ <strong>Bản demo cuộc thi:</strong> cảnh báo người thân đang được mô phỏng '
-    '(chưa gửi SMS thật). Không nhập OTP, mật khẩu hay số tài khoản thật.</div>',
+    icons_in('<div class="demo-note" role="note">[[info:#92400E]] <strong>Bản demo cuộc thi:</strong> cảnh báo người thân đang được mô phỏng '
+    '(chưa gửi SMS thật). Không nhập OTP, mật khẩu hay số tài khoản thật.</div>'),
     unsafe_allow_html=True,
 )
 
 st.markdown(h("""
     <div class="grid3">
-      <div class="feature"><div class="feature-icon">📊</div><h3>Điểm rủi ro trực quan</h3>
+      <div class="feature"><div class="feature-icon">[[gauge]]</div><h3>Điểm rủi ro trực quan</h3>
         <p>Đồng hồ điểm và mức cảnh báo màu sắc giúp nắm tình hình chỉ trong một cái nhìn.</p></div>
-      <div class="feature"><div class="feature-icon">🎙️</div><h3>Đa phương thức đầu vào</h3>
+      <div class="feature"><div class="feature-icon">[[mic]]</div><h3>Đa phương thức đầu vào</h3>
         <p>Kiểm tra SMS, URL, Email, ảnh chụp màn hình (OCR), tệp ghi âm cuộc gọi và ghi âm mic trực tiếp.</p></div>
-      <div class="feature"><div class="feature-icon">🧭</div><h3>Biết phải làm gì tiếp</h3>
+      <div class="feature"><div class="feature-icon">[[compass]]</div><h3>Biết phải làm gì tiếp</h3>
         <p>Khuyến nghị hành động an toàn, đối chiếu với kênh ngân hàng chính thống.</p></div>
     </div>
 """), unsafe_allow_html=True)
@@ -1436,7 +1613,7 @@ render_safety_news()
 # ───────────────────────── 6. CÔNG CỤ CHÍNH ─────────────────────────
 st.markdown(h("""
     <div class="section-head" id="cong-cu">
-      <h2>🔍 Kiểm tra rủi ro nhanh</h2>
+      <h2>[[search]] Kiểm tra rủi ro nhanh</h2>
       <p>Chọn loại nội dung, dán nội dung hoặc tải tệp cần kiểm tra, sau đó bấm phân tích.</p>
     </div>
 """), unsafe_allow_html=True)
@@ -1446,17 +1623,21 @@ col_left, col_right = st.columns([1.05, 1.15], gap="large")
 with col_left:
     with st.container(border=True):
         st.markdown('<div class="step-label">① Chọn kịch bản mẫu (tùy chọn)</div>', unsafe_allow_html=True)
-        st.selectbox("Kịch bản mẫu", options=list(SAMPLE_CASES.keys()), key="sample_key",
-                     on_change=_load_sample, label_visibility="collapsed")
+        # Ô xổ xuống tự làm (popover) để hiển thị được icon trong từng lựa chọn
+        with st.container(key="samplebox"):
+            with st.popover(sample_label(st.session_state.sample_key), **STRETCH, **POPOVER_STATE):
+                st.radio("Kịch bản mẫu", options=list(SAMPLE_CASES.keys()), key="sample_key",
+                         format_func=sample_label, on_change=_pick_sample, label_visibility="collapsed")
         mo_ta = SAMPLE_CASES[st.session_state.sample_key].get("mo_ta", "")
         if mo_ta:
-            st.caption(f"💡 {mo_ta}")
+            st.caption(mdi("lightbulb") + f" {mo_ta}")
 
         st.markdown('<div class="step-label">② Chọn loại, ghi âm/tải tệp hoặc nhập nội dung</div>', unsafe_allow_html=True)
         loai_hien_thi = st.radio(
             "Loại dữ liệu đầu vào",
             options=ALL_INPUT_TYPES,
             key="input_type",
+            format_func=lambda t: mdi(TYPE_ICONS[t]) + " " + t.split(" ", 1)[1],
             horizontal=True,
             label_visibility="collapsed",
         )
@@ -1471,7 +1652,7 @@ with col_left:
                 type=["png", "jpg", "jpeg", "webp"],
                 key="ocr_image_uploader",
             )
-            if img_file is not None and st.button("🔎 Trích xuất chữ từ ảnh (OCR)", key="run_ocr_btn", **STRETCH):
+            if img_file is not None and st.button(mdi("scan-text") + " Trích xuất chữ từ ảnh (OCR)", key="run_ocr_btn", **STRETCH):
                 ok_ocr, ocr_out = extract_text_from_image(img_file)
                 if ok_ocr:
                     st.session_state.input_text = ocr_out
@@ -1486,7 +1667,7 @@ with col_left:
                 type=["wav", "mp3", "m4a", "ogg"],
                 key="call_audio_uploader",
             )
-            if audio_file is not None and st.button("🎧 Chuyển bản ghi âm thành văn bản", key="run_stt_btn", **STRETCH):
+            if audio_file is not None and st.button(mdi("audio-lines") + " Chuyển bản ghi âm thành văn bản", key="run_stt_btn", **STRETCH):
                 ok_stt, stt_out = transcribe_audio_file(audio_file)
                 if ok_stt:
                     st.session_state.input_text = stt_out
@@ -1518,7 +1699,7 @@ with col_left:
             max_chars=MAX_CHARS,
             label_visibility="collapsed",
         )
-        st.caption(f"Độ dài: {len(noi_dung)}/{MAX_CHARS} ký tự · 🔒 Không nhập OTP, mật khẩu, CCCD hoặc số tài khoản thật.")
+        st.caption(f"Độ dài: {len(noi_dung)}/{MAX_CHARS} ký tự · {mdi('lock')} Không nhập OTP, mật khẩu, CCCD hoặc số tài khoản thật.")
 
         payload_text = noi_dung.strip()
         if loai_code == "email" and payload_text:
@@ -1534,9 +1715,9 @@ with col_left:
 
         b1, b2 = st.columns([2.4, 1])
         with b1:
-            check_clicked = st.button("🔍 Phân tích rủi ro ngay", type="primary", **STRETCH)
+            check_clicked = st.button(mdi("search", "#FFFFFF") + " Phân tích rủi ro ngay", type="primary", **STRETCH)
         with b2:
-            st.button("🗑️ Làm mới", on_click=_reset_form, **STRETCH)
+            st.button(mdi("trash-2") + " Làm mới", on_click=_reset_form, **STRETCH)
 
         empty_error = check_clicked and not payload_text
         if empty_error:
@@ -1557,7 +1738,7 @@ with col_right:
         if latest is None:
             st.markdown(h("""
                 <div class="empty-state">
-                  <div style="font-size:2.2rem">🛡️</div>
+                  <div style="font-size:2.2rem">[[shield-check]]</div>
                   <h4>Sẵn sàng kiểm tra dấu hiệu lừa đảo</h4>
                   <p style="margin:0;font-size:.92rem">Chọn kịch bản mẫu, ghi âm/OCR/tải tệp hoặc dán nội dung vào ô bên trái,
                   rồi bấm <strong>Phân tích rủi ro ngay</strong>.</p>
@@ -1569,16 +1750,16 @@ history_rows = _load_scan_history_rows()
 if history_rows:
     with st.container(border=True):
         hc1, hc2 = st.columns([4, 1])
-        hc1.markdown('<div class="step-label">🕒 Nhật ký kiểm tra đã lưu</div>', unsafe_allow_html=True)
-        hc2.button("🧹 Xóa lịch sử", on_click=_clear_scan_history, key="clear_history_btn", **STRETCH)
+        hc1.markdown(h('<div class="step-label">[[clock]] Nhật ký kiểm tra đã lưu</div>'), unsafe_allow_html=True)
+        hc2.button(mdi("eraser") + " Xóa lịch sử", on_click=_clear_scan_history, key="clear_history_btn", **STRETCH)
         st.dataframe(history_rows, hide_index=True, **STRETCH)
 
 alert_rows = _load_alert_rows()
 if alert_rows:
     with st.container(border=True):
         ac1, ac2 = st.columns([4, 1])
-        ac1.markdown('<div class="step-label">🚨 Nhật ký cảnh báo người thân (mô phỏng, chưa gửi SMS thật)</div>', unsafe_allow_html=True)
-        ac2.button("🧹 Xóa cảnh báo", on_click=_clear_alert_logs, key="clear_alerts_btn", **STRETCH)
+        ac1.markdown(h('<div class="step-label">[[siren]] Nhật ký cảnh báo người thân (mô phỏng, chưa gửi SMS thật)</div>'), unsafe_allow_html=True)
+        ac2.button(mdi("eraser") + " Xóa cảnh báo", on_click=_clear_alert_logs, key="clear_alerts_btn", **STRETCH)
         st.dataframe(alert_rows, hide_index=True, **STRETCH)
 
 # ───────────────────────── 7. CÁCH HOẠT ĐỘNG & AN TOÀN ─────────────────────────
@@ -1597,7 +1778,7 @@ st.markdown(h("""
     </div>
 """), unsafe_allow_html=True)
 
-with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở lý thuyết chấm điểm (0–100)", expanded=False):
+with st.expander(mdi("library") + " Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở lý thuyết chấm điểm (0–100)", expanded=False):
     st.markdown("#### 1. Nguồn dữ liệu mô hình & cơ chế cập nhật thông tin lừa đảo")
     st.markdown("""
     * **Kiến trúc mô hình đã huấn luyện (`AIC 2026/model.py`):** Sử dụng hai mô hình phân loại lưu dưới dạng artifact (`.pkl`):
@@ -1608,25 +1789,25 @@ with st.expander("📚 Nguồn dữ liệu / cập nhật cảnh báo & Cơ sở
 
     st.divider()
     st.markdown("#### 2. Cơ sở lý thuyết đánh giá điểm rủi ro (0–100)")
-    st.markdown(r"""
+    st.markdown(md_icons(r"""
     Quy đổi xác suất dự đoán lớp rủi ro (`predict_proba`) thành điểm **0–100**. Điểm mô hình được kết hợp với lớp quy tắc nhận diện thủ đoạn lừa đảo tiếng Việt (có chuẩn hóa không dấu); đây chưa phải xác suất đã hiệu chuẩn:
 
     * **Với văn bản/email/OCR/ghi âm:** $\text{Điểm rủi ro} = \text{round}\!\left(P(\text{spam} \mid X_{\text{text}}) \times 100\right)$
     * **Với đường link:** $\text{Điểm rủi ro} = \text{round}\!\left(P(\text{phishing} \mid X_{\text{url}}) \times 100\right)$
 
     **Ngưỡng phân loại (`get_risk_level`):**
-    * **✅ An toàn (`< 40`):** Rủi ro thấp.
-    * **⚠️ Nghi ngờ (`40`–`69`):** Cần xác minh qua kênh chính thức.
-    * **🚨 Nguy hiểm (`>= 70`):** Rủi ro cao, kích hoạt cảnh báo người thân nếu đã bật.
+    * **[[circle-check:#059669]] An toàn (`< 40`):** Rủi ro thấp.
+    * **[[triangle-alert:#D97706]] Nghi ngờ (`40`–`69`):** Cần xác minh qua kênh chính thức.
+    * **[[siren:#DC2626]] Nguy hiểm (`>= 70`):** Rủi ro cao, kích hoạt cảnh báo người thân nếu đã bật.
 
     **Căn cứ chọn ngưỡng:**
     * **Thang chuẩn tham chiếu:** hệ thống chấm điểm mức độ nghiêm trọng CVSS (FIRST.Org, được NVD của Hoa Kỳ áp dụng) chia thang 0–10 thành các dải *Thấp* (dưới 4,0), *Trung bình* (4,0–6,9) và *Cao* (từ 7,0). Nhân với 10, các dải này trùng với ngưỡng 40 và 70 của SafeGuard AI. Đây là cách chia thang theo quy ước, không phải bằng chứng về độ chính xác của mô hình.
     * **Ưu tiên khác nhau ở mỗi ngưỡng:** ngưỡng 40 thấp hơn điểm cắt nhị phân 50 để hạn chế bỏ sót tin lừa đảo; ngưỡng 70 cao hơn để chỉ cảnh báo người thân khi mô hình khá chắc chắn, hạn chế báo nhầm.
     * **Kiểm chứng bằng dữ liệu:** ngưỡng được đối chiếu với precision và recall trên tập kiểm thử của nhóm.
     * **Nguồn:** NIST National Vulnerability Database, *Vulnerability Metrics* (nvd.nist.gov/vuln-metrics/cvss).
-    """)
+    """))
 
-with st.expander("❓ Câu hỏi thường gặp", expanded=False):
+with st.expander(mdi("circle-help") + " Câu hỏi thường gặp", expanded=False):
     st.markdown("""
     **SafeGuard AI có đọc hay lưu thông tin ngân hàng của tôi không?**
     Không nên nhập thông tin nhạy cảm. Nếu bạn đăng nhập, nhật ký chỉ lưu bản đã che email và dãy số dài.
@@ -1650,11 +1831,11 @@ st.markdown(h("""
       <p>Lưu ý quan trọng khi kiểm tra nội dung nghi ngờ trên hệ thống.</p>
     </div>
     <div class="grid3">
-      <div class="feature"><div class="feature-icon">🔐</div><h3>Không chia sẻ thông tin nhạy cảm</h3>
+      <div class="feature"><div class="feature-icon">[[lock-keyhole]]</div><h3>Không chia sẻ thông tin nhạy cảm</h3>
         <p>Tuyệt đối không dán mã OTP, mật khẩu ngân hàng, số thẻ, mã PIN hoặc số CCCD vào ô kiểm tra.</p></div>
-      <div class="feature"><div class="feature-icon">🔗</div><h3>Không bấm link trực tiếp</h3>
+      <div class="feature"><div class="feature-icon">[[link]]</div><h3>Không bấm link trực tiếp</h3>
         <p>Các đường link được hiển thị ở dạng đã làm an toàn để tránh truy cập nhầm trang giả mạo.</p></div>
-      <div class="feature"><div class="feature-icon">🏦</div><h3>Xác minh qua kênh chính thức</h3>
+      <div class="feature"><div class="feature-icon">[[landmark]]</div><h3>Xác minh qua kênh chính thức</h3>
         <p>Khi nghi ngờ, hãy liên hệ hotline hoặc ứng dụng chính thức của ngân hàng để đối chiếu.</p></div>
     </div>
 """), unsafe_allow_html=True)
@@ -1663,7 +1844,7 @@ st.markdown(h("""
 st.markdown(h(f"""
     <div class="site-footer" role="contentinfo">
       <div class="footer-grid">
-        <div><h4>🛡️ SafeGuard AI</h4>
+        <div><h4>[[shield-check:#FFFFFF]] SafeGuard AI</h4>
           <p>Trợ lý AI nhận diện tin nhắn SMS, email, ảnh, ghi âm và đường link lừa đảo ngân hàng.</p></div>
         <div><h4>Liên kết nhanh</h4>
           <ul><li><a href="#cong-cu" target="_self">Công cụ kiểm tra</a></li>
