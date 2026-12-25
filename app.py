@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import secrets
+import tempfile
 import time
 
 import streamlit as st
@@ -352,10 +353,8 @@ def transcribe_audio_file(uploaded_file) -> tuple[bool, str]:
         return False, "Không chuyển được bản ghi âm thành văn bản. Hãy thử tệp .wav rõ tiếng hơn hoặc nhập thủ công."
 
 
-def render_live_mic_widget() -> None:
-    """Ghi âm giọng nói trực tiếp bằng Web Speech API trên trình duyệt (tiếng Việt)."""
-    components.html(
-        icons_in("""
+MIC_HTML = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"></head><body style="margin:0">
         <div style="font-family: Inter, sans-serif; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:12px; padding:10px 12px;">
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
             <button id="micStartBtn" type="button" onclick="startDictation()"
@@ -366,13 +365,9 @@ def render_live_mic_widget() -> None:
               style="background:#E2E8F0; color:#0F172A; border:none; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
               [[square:#0F172A]] Dừng
             </button>
-            <button id="micCopyBtn" type="button" onclick="copyTranscript()"
-              style="background:#FFFFFF; color:#1D4ED8; border:1px solid #1D4ED8; border-radius:8px; padding:7px 12px; font-weight:600; cursor:pointer;">
-              [[copy]] Copy nội dung
-            </button>
             <span id="micStatus" style="font-size:12px; color:#475569;">Hỗ trợ Chrome/Edge (vi-VN)</span>
           </div>
-          <textarea id="micTranscript" rows="2" placeholder="Lời nói từ mic sẽ hiện tại đây, bấm Copy rồi dán (Ctrl+V) vào ô bên dưới..."
+          <textarea id="micTranscript" rows="2" placeholder="Lời nói từ mic hiện tại đây và tự chuyển xuống ô đánh giá khi bạn bấm Dừng..."
             style="width:100%; margin-top:8px; border-radius:8px; border:1px solid #CBD5E1; padding:8px; font-size:13px; box-sizing:border-box;"></textarea>
         </div>
         <script>
@@ -385,6 +380,7 @@ def render_live_mic_widget() -> None:
               statusEl.innerText = "Trình duyệt chưa hỗ trợ Web Speech API. Hãy dùng file ghi âm bên dưới.";
               return;
             }
+            let failed = "";
             recog = new SpeechRecognition();
             recog.lang = "vi-VN";
             recog.interimResults = true;
@@ -405,7 +401,8 @@ def render_live_mic_widget() -> None:
             };
 
             recog.onerror = (e) => {
-              statusEl.innerText = "Lỗi mic: " + e.error;
+              failed = "Lỗi mic: " + e.error;
+              statusEl.innerText = failed;
               document.getElementById("micStartBtn").disabled = false;
               document.getElementById("micStopBtn").disabled = true;
             };
@@ -413,7 +410,13 @@ def render_live_mic_widget() -> None:
             recog.onend = () => {
               document.getElementById("micStartBtn").disabled = false;
               document.getElementById("micStopBtn").disabled = true;
-              statusEl.innerText = "Đã dừng ghi âm.";
+              const text = area.value.trim();
+              if (text) {
+                send("streamlit:setComponentValue", { value: { text: text, id: Date.now() }, dataType: "json" });
+                statusEl.innerText = "Đã chuyển nội dung xuống ô đánh giá.";
+              } else {
+                statusEl.innerText = failed || "Chưa nghe được nội dung nào.";
+              }
             };
 
             recog.start();
@@ -426,17 +429,38 @@ def render_live_mic_widget() -> None:
             if (recog) recog.stop();
           }
 
-          function copyTranscript() {
-            const area = document.getElementById("micTranscript");
-            const done = () => { document.getElementById("micStatus").innerText = "Đã copy. Dán (Ctrl+V) vào ô nội dung bên dưới."; };
-            if (navigator.clipboard && window.isSecureContext) {
-              navigator.clipboard.writeText(area.value).then(done).catch(() => { area.select(); done(); });
-            } else { area.select(); done(); }
+          // Giao tiếp với Streamlit
+          function send(type, data) {
+            window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, data), "*");
           }
+          let lastReset = null;
+          window.addEventListener("message", (event) => {
+            if (event.data.type !== "streamlit:render") return;
+            const reset = event.data.args.reset;
+            if (lastReset !== null && reset !== lastReset) document.getElementById("micTranscript").value = "";
+            lastReset = reset;
+          });
+          send("streamlit:componentReady", { apiVersion: 1 });
+          send("streamlit:setFrameHeight", { height: 150 });
         </script>
-        """),
-        height=150,
-    )
+</body></html>"""
+
+
+def render_live_mic_widget() -> None:
+    """Ghi âm bằng Web Speech API (tiếng Việt) và tự điền lời nói vào ô đánh giá.
+
+    Phải gọi TRƯỚC khi tạo st.text_area(key="input_text").
+    """
+    folder = os.path.join(tempfile.gettempdir(), "safeguard_mic")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as f:
+        f.write(icons_in(MIC_HTML))
+    mic = components.declare_component("safeguard_mic", path=folder)
+    value = mic(reset=st.session_state.get("mic_reset", 0), key="live_mic", default=None)
+    if value and value["id"] != st.session_state.get("mic_last_id"):
+        st.session_state.mic_last_id = value["id"]
+        st.session_state.input_text = value["text"][:MAX_CHARS]
+        st.session_state.latest_result = None
 
 
 # ───────────────────────── 2. GIAO DIỆN (CSS) ─────────────────────────
@@ -1243,6 +1267,7 @@ def _pick_sample() -> None:
 
 
 def _reset_form() -> None:
+    st.session_state.mic_reset = st.session_state.get("mic_reset", 0) + 1
     st.session_state.input_text = ""
     st.session_state.email_sender = ""
     st.session_state.email_subject = ""
@@ -1909,14 +1934,20 @@ with col_left:
                 type=["wav", "mp3", "m4a", "ogg"],
                 key="call_audio_uploader",
             )
-            if audio_file is not None and st.button(mdi("audio-lines") + " Chuyển bản ghi âm thành văn bản", key="run_stt_btn", **STRETCH):
-                ok_stt, stt_out = transcribe_audio_file(audio_file)
-                if ok_stt:
-                    st.session_state.input_text = stt_out
-                    st.success("Đã chuyển lời thoại thành văn bản vào ô bên dưới.")
-                    st.rerun()
+            if audio_file is not None:
+                file_id = getattr(audio_file, "file_id", None) or hashlib.md5(audio_file.getvalue()).hexdigest()
+                if file_id != st.session_state.get("stt_file_id"):
+                    with st.spinner("Đang chuyển bản ghi âm thành văn bản..."):
+                        ok_stt, stt_out = transcribe_audio_file(audio_file)
+                    st.session_state.stt_file_id = file_id
+                    st.session_state.stt_error = "" if ok_stt else stt_out
+                    st.session_state.latest_result = None
+                    if ok_stt:
+                        st.session_state.input_text = stt_out[:MAX_CHARS]
+                if st.session_state.get("stt_error"):
+                    st.warning(st.session_state.stt_error)
                 else:
-                    st.warning(stt_out)
+                    st.success("Đã chuyển lời thoại thành văn bản vào ô bên dưới.")
 
         if loai_code == "email":
             c_sender, c_subj = st.columns(2)
